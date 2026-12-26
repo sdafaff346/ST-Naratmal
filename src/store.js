@@ -1,30 +1,36 @@
 // Settings (global and per character) live in extensionSettings, per-chat data in chatMetadata.
 
+import { withNames } from './cards.js';
+
 export const KEY = 'naratmal';
 export const ctx = () => SillyTavern.getContext();
 
-const DEFAULTS = {
+export const DEFAULTS = {
     enabled: true,
     autoIn: true,
     autoOut: false,
     target: 'Korean',
-    model: 'English',
+    model: 'American English',
     freedom: 3,
     footnotes: 'few',
     footnoteMode: 'tap',
     notes: true,
     review: false,
     profile: '',
+    helper: '',
     maxTokens: 8192,
     timeout: 180,
     contextCount: 2,
     skipTags: '',
     mascot: true,
+    theme: 'auto',
     motion: true,
     common: {},
     characters: {},
 };
-const SCOPE_TEXTS = ['instruction', 'outInstruction', 'banned', 'dictionary'];
+export const NUMBERS = { freedom: [1, 5], contextCount: [0, 10], maxTokens: [512, 65536], timeout: [20, 900] };
+export const clamp = (key, value) => Math.min(NUMBERS[key][1], Math.max(NUMBERS[key][0], Math.round(Number(value)) || NUMBERS[key][0]));
+export const SCOPE_TEXTS = ['instruction', 'outInstruction', 'banned', 'dictionary'];
 
 const isObject = value => value && typeof value === 'object' && !Array.isArray(value);
 
@@ -43,6 +49,9 @@ export const saveSettings = () => ctx().saveSettingsDebounced();
 function fill(data) {
     for (const key of SCOPE_TEXTS) if (typeof data[key] !== 'string') data[key] = '';
     if (!Array.isArray(data.cards)) data.cards = [];
+    if (!Array.isArray(data.words)) data.words = [];
+    if (!isObject(data.language)) data.language = { target: '', model: '' };
+    if (!isObject(data.fresh)) data.fresh = { cards: false, words: false };
     if (!isObject(data.bot)) data.bot = { origin: '', work: '', type: '' };
     return data;
 }
@@ -69,6 +78,12 @@ export function chatScope(create = false) {
         metadata[KEY] = {};
     }
     return fill(metadata[KEY]);
+}
+
+/** Each chat may have its own pair of languages; an empty one follows the default. */
+export function languages() {
+    const { language } = chatScope();
+    return { target: language.target || settings().target, model: language.model || settings().model };
 }
 
 export const saveChatScope = () => ctx().saveMetadata();
@@ -111,8 +126,10 @@ export function resolveScopes(message) {
         outInstructions: field('outInstruction'),
         banned: Object.values(field('banned')),
         dictionaries: Object.values(field('dictionary')),
-        characterCards: everyone.flatMap(scope => scope.cards),
-        chatCards: chat.cards,
+        characterCards: chat.fresh.cards ? [] : members.flatMap((item, index) => everyone[index].cards.map(card => withNames(card, item.name, ctx().name1))),
+        chatCards: chat.cards.map(card => withNames(card, speakers[0]?.name, ctx().name1)),
+        characterWords: chat.fresh.words ? [] : everyone.flatMap(scope => scope.words),
+        chatWords: chat.words,
         bot: { ...bot, type: bot.type || (members.length > 1 ? 'multi' : '') },
     };
 }

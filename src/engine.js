@@ -2,6 +2,7 @@ import { missingSeals, seal, unseal, withoutSeals } from './seal.js';
 import { detectLanguages, languageCode, looksUntranslated } from './language.js';
 import { buildReview, buildTranslation } from './prompt.js';
 import { matchHints, matchUserTerms } from './lexicon.js';
+import { matchWords, missedWords } from './words.js';
 import { findBanned } from './banned.js';
 import { cleanMarkers, markerNumbers, parseFootnotes, shiftMarkers } from './footnotes.js';
 
@@ -44,7 +45,7 @@ export function parseReply(reply) {
 }
 
 /** Returns a reason for rejection, or an empty string. */
-function problem(text, source, pieces, target, banned) {
+function problem(text, source, pieces, target, banned, book) {
     if (!text) return { why: 'the translation was empty', hard: true, message: '번역이 비어 있어요.' };
     if (looksUntranslated(withoutSeals(text), target)) return { why: 'the output was not in the target language', hard: true, message: '모델이 번역하지 않거나 거절했어요.' };
     const length = withoutSeals(source).trim().length;
@@ -55,24 +56,28 @@ function problem(text, source, pieces, target, banned) {
     const lines = value => value.split('\n').filter(line => line.trim()).length;
     if (lines(source) >= 4 && lines(text) < lines(source) * 0.6) return { why: 'paragraphs or lines were merged or left out' };
     const words = findBanned(withoutSeals(text), banned);
-    if (words.length) return { why: `it used forbidden words: ${words.join(', ')}` };
-    return null;
+    const missed = missedWords(withoutSeals(text), book);
+    const why = [words.length && `it used forbidden words: ${words.join(', ')}`, missed.length && `it did not use the fixed wording from the word book: ${missed.join(', ')}`].filter(Boolean).join('; ');
+    return why ? { why, slips: words.length + missed.length } : null;
 }
 
 /**
  * Translates one message.
- * @param {object} job see buildTranslation, plus skipTags, dictionaries and review
+ * @param {object} job see buildTranslation, plus skipTags, dictionaries, words, reverse and review
  * @param {(messages: object[]) => Promise<string>} request
  */
 export async function translate(job, request, onStep = () => {}) {
     const { text: sealed, pieces } = seal(job.source, job.skipTags);
-    if (!lettersIn(sealed)) return { text: job.source, notes: [], footnotes: [], leftover: [], nothing: true };
+    if (!lettersIn(sealed)) return { text: job.source, notes: [], footnotes: [], leftover: [], missed: [], nothing: true };
     const target = languageCode(job.target);
-    const banned = job.banned ?? [];
+    // A forbidden word inside a fixed translation from the word book would reject every attempt; the word book wins there.
+    const fixed = matchWords(job.source, job.words ?? [], job.reverse).map(word => word.meaning);
+    const banned = (job.banned ?? []).filter(word => !fixed.some(meaning => findBanned(meaning, [word]).length));
     const parts = splitText(sealed);
     const done = [];
     const notes = [];
     const footnotes = [];
+    const missed = new Set();
 
     for (const [index, raw] of parts.entries()) {
         if (!lettersIn(raw)) {
@@ -84,15 +89,19 @@ export async function translate(job, request, onStep = () => {}) {
         const source = raw.trim();
         const plain = withoutSeals(source);
         const languages = detectLanguages(plain);
+        const words = matchWords(plain, job.words ?? [], job.reverse);
+        const inBook = new Set(words.flatMap(word => word.names.map(name => name.toLowerCase())));
         const part = {
             ...job,
             source,
             languages,
-            terms: matchUserTerms(plain, job.dictionaries ?? []),
+            words,
+            terms: matchUserTerms(plain, job.dictionaries ?? []).filter(([term]) => !inBook.has(term.toLowerCase())),
             hints: matchHints(plain, languages),
             context: index ? `${job.context ?? ''}\n[just before this passage]\n${parts[index - 1].slice(-600)}\n=> ${done[index - 1].slice(-600)}` : job.context,
         };
         onStep({ step: 'translate', index, total: parts.length });
+        const slips = text => findBanned(text, banned).length + missedWords(withoutSeals(text), words).length;
         let best = null;
         let failure = null;
         for (let attempt = 0; attempt < 2; attempt++) {
@@ -106,9 +115,9 @@ export async function translate(job, request, onStep = () => {}) {
                 failure = { why: 'the reply was empty or malformed' };
                 continue;
             }
-            failure = problem(reply.text, source, pieces, target, banned);
+            failure = problem(reply.text, source, pieces, target, banned, words);
             if (!failure) { best = reply; break; }
-            if (!failure.hard && (!best || findBanned(reply.text, banned).length <= findBanned(best.text, banned).length)) best = reply;
+            if (!failure.hard && (!best || slips(reply.text) <= slips(best.text))) best = reply;
         }
         if (!best) throw new Error(failure?.message ?? '번역하지 못했어요.');
 
@@ -118,12 +127,14 @@ export async function translate(job, request, onStep = () => {}) {
                 const reviewed = parseReply(await request(buildReview(part, best.text))).text;
                 const ratio = reviewed.length / Math.max(1, best.text.length);
                 // Verified edit: anything suspicious rolls back to the first draft.
-                if (!problem(reviewed, source, pieces, target, banned) && ratio > 0.6 && ratio < 1.6
+                const wrong = problem(reviewed, source, pieces, target, banned, words);
+                if ((!wrong || wrong.slips <= slips(best.text)) && ratio > 0.6 && ratio < 1.6
                     && markerNumbers(best.text).every(number => markerNumbers(reviewed).includes(number))) best.text = reviewed;
             } catch (error) {
                 if (error.name === 'AbortError') throw error;
             }
         }
+        for (const word of missedWords(withoutSeals(best.text), words)) missed.add(word);
         notes.push(...best.notes);
         const linked = cleanMarkers(best.text, job.footnotes ? best.footnotes : []);
         const shift = footnotes.length;
@@ -131,5 +142,5 @@ export async function translate(job, request, onStep = () => {}) {
         done.push(lead + shiftMarkers(linked.text, shift) + tail);
     }
     const joined = done.join('');
-    return { text: unseal(joined, pieces), notes, footnotes, leftover: findBanned(withoutSeals(joined), banned), nothing: false };
+    return { text: unseal(joined, pieces), notes, footnotes, leftover: findBanned(withoutSeals(joined), banned), missed: [...missed], nothing: false };
 }

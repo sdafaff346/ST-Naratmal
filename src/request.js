@@ -8,6 +8,12 @@ export function profiles() {
     }
 }
 
+/** Profile for speech cards and bot type. helper: '' follows the translation model, 'current' is SillyTavern's own connection. */
+export function helperProfile() {
+    const { helper, profile } = settings();
+    return helper === 'current' ? '' : helper || profile;
+}
+
 const abortError = () => Object.assign(new Error('취소했어요.'), { name: 'AbortError' });
 
 function explain(error) {
@@ -27,9 +33,9 @@ function explain(error) {
     return Object.assign(new Error(known ? `${known} (${detail.slice(0, 300)})` : detail.slice(0, 300)), { request: true });
 }
 
-async function send(messages, maxTokens, signal) {
+async function send(messages, profile, signal) {
     const context = ctx();
-    const { profile } = settings();
+    const { maxTokens } = settings();
     if (profile) {
         if (!profiles().some(item => item.id === profile)) throw new Error('고른 커넥션 프로필이 없어졌어요. 나랏말 설정에서 다시 골라 주세요.');
         const result = await context.ConnectionManagerRequestService.sendRequest(profile, messages, maxTokens, { stream: false, signal, extractData: true, includePreset: true });
@@ -42,7 +48,7 @@ async function send(messages, maxTokens, signal) {
 }
 
 /** One model call with timeout and cancel. The current-connection path cannot be cut off, so its late answer is ignored. */
-export async function request(messages, signal, maxTokens = settings().maxTokens) {
+export async function request(messages, signal, profile = settings().profile) {
     if (signal?.aborted) throw abortError();
     const controller = new AbortController();
     const seconds = settings().timeout;
@@ -60,7 +66,7 @@ export async function request(messages, signal, maxTokens = settings().maxTokens
         signal?.addEventListener('abort', onAbort, { once: true });
     });
     try {
-        return await Promise.race([send(messages, maxTokens, controller.signal).catch(error => { throw explain(error); }), stop]);
+        return await Promise.race([send(messages, profile, controller.signal).catch(error => { throw explain(error); }), stop]);
     } finally {
         clearTimeout(timer);
         signal?.removeEventListener('abort', onAbort);

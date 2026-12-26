@@ -1,6 +1,6 @@
-// Speech cards: how each person talks.
+// Voice notes (말씨): how each person talks.
 
-export const CARD_FIELDS = ['name', 'aliases', 'koName', 'level', 'endings', 'habits', 'address', 'tone', 'examples'];
+export const CARD_FIELDS = ['name', 'aliases', 'koName', 'level', 'endings', 'dialect', 'habits', 'address', 'tone', 'examples'];
 
 let counter = 0;
 export function newCard(values = {}) {
@@ -11,10 +11,28 @@ export function newCard(values = {}) {
     return card;
 }
 
-function text(value) {
+export function text(value) {
     if (Array.isArray(value)) return value.map(text).filter(Boolean).join('\n');
     if (value && typeof value === 'object') return Object.entries(value).map(([key, item]) => `${key}: ${text(item)}`).join('\n');
     return value === undefined || value === null ? '' : String(value).trim();
+}
+
+/** {{char}} and {{user}} stand for names until the note is used. */
+export function withNames(card, char = '', user = '') {
+    const filled = { ...card };
+    for (const field of CARD_FIELDS) filled[field] = String(card[field] ?? '').replace(/\{\{char\}\}/gi, () => char).replace(/\{\{user\}\}/gi, () => user);
+    return filled;
+}
+
+/** One-person bots use {{char}} for the main character, so the note survives a rename. */
+export function useCharMacro(cards, char) {
+    const at = Math.max(0, cards.findIndex(card => card.main || cardNames(card).some(name => name.toLowerCase() === char.toLowerCase())));
+    return cards.map((card, index) => {
+        if (index !== at || card.name === '{{char}}') return card;
+        // The card title may differ from the name in the story; that name has to stay findable.
+        const aliases = card.name.toLowerCase() === char.toLowerCase() ? card.aliases : [card.name, card.aliases].filter(Boolean).join(', ');
+        return { ...card, name: '{{char}}', aliases };
+    });
 }
 
 export function cardNames(card) {
@@ -60,7 +78,7 @@ export function pickCards(cards, { source, context = '', speaker = '', single = 
     return (picked.length ? picked : ranked.slice(0, single ? 1 : 3)).slice(0, limit).map(item => item.card);
 }
 
-const LABELS = { aliases: 'Also called', koName: 'Name in translation', level: 'Speech level', endings: 'Typical endings', habits: 'Verbal habits', address: 'How they address others', tone: 'Voice', examples: 'Example lines' };
+const LABELS = { aliases: 'Also called', koName: 'Name in translation', level: 'Speech level', endings: 'Typical endings', dialect: 'Dialect', habits: 'Verbal habits', address: 'How they address others', tone: 'Voice', examples: 'Example lines' };
 
 export function describeCard(card) {
     const lines = [`[${card.name || card.koName}]`];
@@ -69,17 +87,20 @@ export function describeCard(card) {
 }
 
 /** Finds the JSON object in a model reply. */
-export function parseAnalysis(reply) {
+export function parseJson(reply) {
     const clean = String(reply ?? '').replace(/<think[\s\S]*?<\/think[a-z]*>/gi, '');
     const start = clean.indexOf('{');
     const end = clean.lastIndexOf('}');
     if (start < 0 || end <= start) throw new Error('AI 답변에서 분석 결과를 찾지 못했어요. 다시 시도해 주세요.');
-    let data;
     try {
-        data = JSON.parse(clean.slice(start, end + 1));
+        return JSON.parse(clean.slice(start, end + 1));
     } catch {
         throw new Error('AI 답변이 중간에 끊겼거나 형식이 깨졌어요. 응답 길이를 늘리거나 다시 시도해 주세요.');
     }
+}
+
+export function parseAnalysis(reply) {
+    const data = parseJson(reply);
     const cards = (Array.isArray(data.cards) ? data.cards : [])
         .filter(card => card && typeof card === 'object' && text(card.name))
         .map(card => newCard({ ...card, main: card.main === true, enabled: true, source: 'ai', check: data.origin === 'fan' || card.check === true }));

@@ -14,6 +14,7 @@ export function showStatus(message, onCancel) {
         element = document.createElement('div');
         element.className = 'nrt-status';
         element.setAttribute('role', 'status');
+        element.style.color = getComputedStyle(text).color;
         text.before(element);
         return element;
     };
@@ -42,9 +43,10 @@ export function showStatus(message, onCancel) {
         step({ step, index, total }) {
             draw('run', total > 1 ? `${WORDS[step]} (${index + 1}/${total})` : WORDS[step], '취소', onCancel);
         },
-        done(leftover) {
-            if (leftover.length) {
-                draw('done', `금지어가 남아 있어요: ${leftover.join(', ')}`, '닫기', close);
+        done(leftover, missed) {
+            const words = [leftover.length && `금지어가 남아 있어요: ${leftover.join(', ')}`, missed.length && `사전과 다르게 옮겼어요: ${missed.join(', ')}`].filter(Boolean).join(' / ');
+            if (words) {
+                draw('done', words, '닫기', close);
                 return;
             }
             draw('done', '다 옮겼어요');

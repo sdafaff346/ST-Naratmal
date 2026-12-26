@@ -1,0 +1,73 @@
+// Backup file: settings, shared texts and everything kept per character. Chat data already lives in the chat file.
+// Connection profiles are left out because they belong to one SillyTavern installation.
+
+import { DEFAULTS, NUMBERS, SCOPE_TEXTS, characterScope, clamp, commonScope, settings } from './store.js';
+import { newCard, sameCard } from './cards.js';
+import { newWord, sameWord } from './words.js';
+
+const APP = 'naratmal-backup';
+const APART = ['profile', 'helper', 'common', 'characters'];
+const CHOICES = { theme: ['auto', 'light', 'dark'], footnotes: ['off', 'few', 'many'], footnoteMode: ['tap', 'below', 'end', 'off'] };
+const BOT = { origin: ['original', 'fan'], type: ['single', 'multi', 'sim', 'rpg'] };
+const isObject = value => value && typeof value === 'object' && !Array.isArray(value);
+
+export function makeBackup() {
+    const { profile, helper, common, characters, ...general } = settings();
+    return JSON.stringify({ app: APP, version: 1, settings: general, common, characters }, null, 2);
+}
+
+function cleanScope(raw) {
+    const scope = isObject(raw) ? raw : {};
+    const list = (items, make, whole) => (Array.isArray(items) ? items : []).filter(isObject).map(make).filter(whole);
+    const clean = {
+        cards: list(scope.cards, newCard, card => card.name || card.koName),
+        words: list(scope.words, newWord, word => word.source && word.target),
+        bot: { origin: '', work: typeof scope.bot?.work === 'string' ? scope.bot.work : '', type: '' },
+    };
+    for (const [key, allowed] of Object.entries(BOT)) if (allowed.includes(scope.bot?.[key])) clean.bot[key] = scope.bot[key];
+    for (const key of SCOPE_TEXTS) clean[key] = typeof scope[key] === 'string' ? scope[key] : '';
+    return clean;
+}
+
+/** Checks a backup file and keeps only what this extension knows. */
+export function readBackup(text) {
+    let data;
+    try {
+        data = JSON.parse(text);
+    } catch {
+        throw new Error('파일이 깨졌거나 백업 파일이 아니에요.');
+    }
+    if (!isObject(data) || data.app !== APP) throw new Error('나랏말 백업 파일이 아니에요.');
+    if (data.version !== 1) throw new Error('더 새로운 나랏말에서 만든 백업이에요. 나랏말을 먼저 업데이트해 주세요.');
+    const general = {};
+    for (const [key, value] of Object.entries(DEFAULTS)) {
+        const saved = data.settings?.[key];
+        if (APART.includes(key) || typeof saved !== typeof value || (CHOICES[key] && !CHOICES[key].includes(saved))) continue;
+        general[key] = NUMBERS[key] ? clamp(key, saved) : saved;
+    }
+    const characters = Object.entries(isObject(data.characters) ? data.characters : {})
+        .filter(([avatar]) => avatar !== '__proto__').map(([avatar, scope]) => [avatar, cleanScope(scope)]);
+    return { general, common: cleanScope(data.common), characters };
+}
+
+export function countBackup({ characters }) {
+    const sum = key => characters.reduce((total, [, scope]) => total + scope[key].length, 0);
+    return { characters: characters.length, cards: sum('cards'), words: sum('words') };
+}
+
+function addMissing(scope, extra) {
+    for (const key of SCOPE_TEXTS) if (!scope[key].trim()) scope[key] = extra[key];
+    if (!scope.bot.origin && !scope.bot.type) scope.bot = extra.bot;
+    scope.cards.push(...extra.cards.filter(card => !scope.cards.some(old => sameCard(old, card))));
+    scope.words.push(...extra.words.filter(word => !scope.words.some(old => sameWord(old, word))));
+}
+
+/** @param {boolean} replace false only fills gaps; true makes everything as it was in the file */
+export function applyBackup({ general, common, characters }, replace) {
+    const data = settings();
+    if (replace) Object.assign(data, general, { common, characters: Object.fromEntries(characters) });
+    else {
+        addMissing(commonScope(), common);
+        for (const [avatar, scope] of characters) addMissing(characterScope(avatar, true), scope);
+    }
+}

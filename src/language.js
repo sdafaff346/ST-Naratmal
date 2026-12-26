@@ -37,6 +37,30 @@ export function detectLanguages(text) {
     return found.length ? [...new Set(found)] : ['other'];
 }
 
+/** What the model is told -> what the user sees. */
+export const LANGUAGES = {
+    Korean: '한국어',
+    'American English': '영어 (미국식)',
+    'British English': '영어 (영국식)',
+    'Australian English': '영어 (호주식)',
+    English: '영어 (구분 없이)',
+    Japanese: '일본어',
+    'Simplified Chinese': '중국어 (간체)',
+    'Traditional Chinese (Taiwan)': '중국어 (번체·대만)',
+    'Spanish (Spain)': '스페인어 (스페인)',
+    'Latin American Spanish': '스페인어 (중남미)',
+    French: '프랑스어',
+    German: '독일어',
+    Italian: '이탈리아어',
+    'Brazilian Portuguese': '포르투갈어 (브라질)',
+    'European Portuguese': '포르투갈어 (포르투갈)',
+    Russian: '러시아어',
+    Vietnamese: '베트남어',
+    Thai: '태국어',
+    Indonesian: '인도네시아어',
+};
+export const languageLabel = name => LANGUAGES[name] ?? name;
+
 const NAMES = {
     ko: ['korean', '한국어', '한국말', 'ko'],
     en: ['english', '영어', 'en'],

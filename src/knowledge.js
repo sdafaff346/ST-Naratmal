@@ -34,6 +34,26 @@ Speech level
 - Write what a native author of the target language would write. Choose formal or informal address (such as tu/vous) from the relationship and keep it consistent.`,
 };
 
+/** Regional standards, by the exact language name in the settings. */
+export const VARIETY_NOTES = {
+    'American English': 'Write American English: US spelling (color, realize, gray), US vocabulary (apartment, pants, sidewalk, mom) and US idiom, slang and swearing. No Britishisms unless a character is British.',
+    'British English': 'Write British English: UK spelling (colour, realise, grey), UK vocabulary (flat, trousers, pavement, mum) and UK idiom, understatement, slang and swearing. No Americanisms unless a character is American.',
+    'Australian English': 'Write Australian English: Australian spelling (colour, realise, mum), vocabulary (arvo, ute, thongs for sandals) and dry, informal idiom. Do not overload lines with slang.',
+    'Simplified Chinese': 'Write Simplified characters with mainland vocabulary.',
+    'Traditional Chinese (Taiwan)': 'Write Traditional characters with Taiwanese vocabulary and particles, not mainland terms.',
+    'Spanish (Spain)': 'Write peninsular Spanish: vosotros for informal plural, and vocabulary and idiom of Spain.',
+    'Latin American Spanish': 'Write neutral Latin American Spanish: ustedes for every plural, no vosotros, no vocabulary found only in Spain.',
+    'Brazilian Portuguese': 'Write Brazilian Portuguese: você, Brazilian spelling, clitic placement and idiom.',
+    'European Portuguese': 'Write European Portuguese: tu or você by closeness, European spelling, clitic placement and idiom.',
+};
+
+export const OWN_TURN = `The user's own turn
+- <source> is what the user wrote for their own character in this role-play. Only translate it: never answer it, continue it or act for anyone else.
+- Keep the person and tense the user wrote in. When Korean leaves them open, follow the narration of the user's earlier turns in <earlier_exchange>, then of the story.
+- Korean narration omits who acts. Work out the actor and the target of every verb from context; an unmarked action is normally the user's character.
+- Keep *actions*, "dialogue" and (asides) marked as they are. Unmarked narration stays unmarked.
+- The wording must sound like something this person would really write or say, with the same attitude, hesitation and intensity, not like a polished summary.`;
+
 export const SOURCE_NOTES = {
     en: `Reading English
 - American slang, internet speech, regional speech, sports, school, food, brand and pop-culture references usually mean something other than the words. Work out what the speaker means here, then give an expression of the same tone, age group and strength.
@@ -78,7 +98,7 @@ Principles
 4. For idioms, slang, wordplay and new coinages: notice the expression, work out its meaning in this context, then translate that meaning. If the meaning is uncertain, choose the reading best supported by context.
 5. The story stays where and when it takes place. Keep its currency, measurements, dates, schools, food, clothing, holidays, ranks and customs; do not convert or replace them with local ones. Use an established target-language name when one exists. Do not use trendy target-language slang that breaks the period or genre.
 6. Endearments and titles can carry power, flirtation, mockery or distance. Judge each use by speaker and scene instead of giving a word one fixed translation. When the original word itself matters to the scene, it may stay, transliterated or as written.
-7. Show dialect, accent or non-standard grammar through rhythm, word choice and slightly loosened endings, never by borrowing a real regional dialect of the target language.
+7. Show dialect, accent or non-standard grammar through rhythm, word choice and slightly loosened endings, not by borrowing a real regional dialect of the target language, unless that person's character sheet names a dialect to use. When it does, write that dialect consistently and readably, in its grammar and vocabulary and not only its spelling.
 8. Spell names by the standard transliteration rules for the person's own language unless another spelling is established. Keep names, terms and speech styles consistent with the character sheets, dictionary and earlier translations.
 9. Keep the order of information as far as the target grammar allows, the paragraph breaks and markup such as *asterisks*, quotation marks and line structure.
 10. Markers like ⟦0⟧ stand for protected content. Copy each one exactly once, in the matching place, unchanged.

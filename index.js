@@ -1,5 +1,7 @@
 import { ctx, renameCharacter, settings } from './src/store.js';
-import { cancel, isBusy, markButtons, recordOf, refresh, toggle, translateMessage, translateOutgoing, whenChanged } from './src/messages.js';
+import { cancel, isBusy, keepTyped, markButtons, recordOf, refresh, toggle, translateMessage, translateOutgoing, whenChanged } from './src/messages.js';
+import { createInputButton, refreshInputButton, takeDraft } from './src/input.js';
+import { adopt } from './src/records.js';
 import { createPanel, openCompare, refreshCount, refreshPanel, runBulk, toggleFootnote } from './src/ui.js';
 
 const BUTTONS = `
@@ -36,9 +38,13 @@ async function onClick(event) {
         toastr.info('나랏말이 꺼져 있어요. 확장 설정에서 켜 주세요.', '나랏말');
     } else if (target.matches('.nrt-toggle')) {
         if (isBusy(message)) cancel(message);
-        else await toggle(message);
+        else {
+            // Another translator shows what the user typed here: keep those words and turn to the sent text.
+            if (message.is_user && !recordOf(message) && message.extra?.display_text) adopt({ message, extra: message.extra, mes: message.mes });
+            await toggle(message);
+        }
     } else if (target.matches('.nrt-again')) {
-        if (recordOf(message)?.manual && !await ctx().Popup.show.confirm('다시 번역할까요?', '직접 고친 번역이 새 번역으로 바뀌어요.')) return;
+        if (recordOf(message)?.manual && !await ctx().Popup.show.confirm('다시 번역할까요?', '직접 고친 번역은 비교 화면의 이전 번역에 남아요.')) return;
         await translateMessage(message, { force: true });
     } else {
         await openCompare(message);
@@ -54,7 +60,9 @@ function registerCommands() {
             const raw = String(value ?? '').trim();
             const message = raw ? chat[Number(raw)] : chat.findLast(item => !item.is_user && !item.is_system);
             if (!message) toastr.warning('그 번호의 메시지가 없어요.', '나랏말');
-            else if (settings().enabled) await translateMessage(message, { force: true });
+            else if (!settings().enabled) toastr.info('나랏말이 꺼져 있어요.', '나랏말');
+            else if (recordOf(message)) await translateMessage(message, { force: true });
+            else await toggle(message);
             return '';
         },
         unnamedArgumentList: [SlashCommandArgument.fromProps({ description: '메시지 번호 (비우면 마지막 답변)', typeList: ARGUMENT_TYPE.NUMBER, isRequired: false })],
@@ -62,8 +70,14 @@ function registerCommands() {
     }));
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'naratmal-all',
-        callback: async () => { await runBulk(); return ''; },
-        helpString: '아직 번역하지 않은 답변을 모두 번역해요.',
+        callback: async (_, value) => {
+            const who = String(value ?? '').trim() || 'char';
+            if (['char', 'user', 'all'].includes(who)) await runBulk(who);
+            else toastr.warning('char, user, all 중에 하나를 적어 주세요.', '나랏말');
+            return '';
+        },
+        unnamedArgumentList: [SlashCommandArgument.fromProps({ description: 'char(답변), user(내 글), all(모두). 비우면 답변', typeList: ARGUMENT_TYPE.STRING, isRequired: false })],
+        helpString: '아직 번역하지 않은 글을 한꺼번에 번역해요. 예: <code>/naratmal-all user</code>',
     }));
 }
 
@@ -85,7 +99,10 @@ function listen() {
     // Awaited by SillyTavern, so generation starts after the translation is in place.
     eventSource.on(eventTypes.MESSAGE_SENT, async id => {
         const message = ctx().chat[id];
-        if (settings().enabled && settings().autoOut && message?.is_user) await translateOutgoing(message);
+        if (!settings().enabled || !message?.is_user) return;
+        const draft = takeDraft(message);
+        if (draft?.typed) await keepTyped(message, draft.typed);
+        else if (settings().autoOut && !draft) await translateOutgoing(message);
     });
     eventSource.on(eventTypes.USER_MESSAGE_RENDERED, markAll);
     eventSource.on(eventTypes.MESSAGE_SWIPED, id => {
@@ -100,6 +117,7 @@ function listen() {
         fresh.clear();
         markAll();
         refreshPanel();
+        refreshInputButton();
     });
     if (eventTypes.MORE_MESSAGES_LOADED) eventSource.on(eventTypes.MORE_MESSAGES_LOADED, markAll);
     if (eventTypes.CHARACTER_RENAMED) eventSource.on(eventTypes.CHARACTER_RENAMED, renameCharacter);
@@ -111,6 +129,7 @@ function listen() {
 ctx().eventSource.on(ctx().eventTypes.APP_READY, () => {
     addButtons(document.getElementById('message_template') ?? document.createElement('div'));
     createPanel();
+    createInputButton();
     whenChanged(refreshCount);
     markAll();
     listen();

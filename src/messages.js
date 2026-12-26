@@ -1,8 +1,9 @@
-import { KEY, ctx, resolveScopes, settings } from './store.js';
+import { KEY, ctx, languages, resolveScopes, settings } from './store.js';
 import { request } from './request.js';
 import { translate } from './engine.js';
 import { renderFootnotes, stripMarkers } from './footnotes.js';
 import { mergeCards, pickCards } from './cards.js';
+import { mergeWords } from './words.js';
 import { parseBanned } from './banned.js';
 import { isAlready, languageCode } from './language.js';
 import { seal, withoutSeals } from './seal.js';
@@ -33,6 +34,10 @@ export function recordOf(message) {
 
 export const isBusy = message => jobs.has(message);
 export const cancel = message => jobs.get(message)?.controller.abort();
+export function cancelAll() {
+    stopBulk();
+    for (const { controller } of jobs.values()) controller.abort();
+}
 
 function displayText(record) {
     const plain = Boolean(ctx().powerUserSettings?.encode_tags);
@@ -44,14 +49,19 @@ function syncSwipe(message) {
     if (info) info.extra = structuredClone(message.extra);
 }
 
-export function show(message) {
-    const context = ctx();
-    const id = context.chat.indexOf(message);
-    if (id < 0) return;
+/** Puts the right text on a message without drawing it. */
+export function prepare(message) {
     const record = recordOf(message);
     if (record && record.view !== 'original') message.extra.display_text = displayText(record);
     else if (message.extra) delete message.extra.display_text;
     syncSwipe(message);
+}
+
+export function show(message) {
+    const context = ctx();
+    const id = context.chat.indexOf(message);
+    if (id < 0) return;
+    prepare(message);
     const element = document.querySelector(`#chat .mes[mesid="${id}"]`);
     onChanged();
     if (!element) return;
@@ -84,12 +94,22 @@ function drop(message) {
 function earlier(message, count) {
     const { chat } = ctx();
     const clean = text => withoutSeals(seal(text).text).replace(/\s+/g, ' ').trim().slice(-1200);
-    return chat.slice(0, chat.indexOf(message)).filter(item => !item.is_system && item.mes).slice(-count || chat.length).slice(0, count).map(item => {
+    const at = chat.indexOf(message);
+    return chat.slice(0, at < 0 ? chat.length : at).filter(item => !item.is_system && item.mes).slice(-count || chat.length).slice(0, count).map(item => {
         const record = recordOf(item);
         const lines = [`${item.name}: ${clean(item.mes)}`];
         if (record) lines.push(`=> ${clean(stripMarkers(record.text))}`);
         return lines.join('\n');
     }).join('\n\n');
+}
+
+export const KEEP = 3;
+const version = ({ text, footnotes, notes, freedom, manual }) => ({ text, footnotes, notes, freedom, manual });
+
+/** Earlier translations of the same text, newest first. */
+export function pastOf(record, next) {
+    if (record?.direction !== 'in') return [];
+    return [...(record.text === next ? [] : [version(record)]), ...(record.past ?? []).filter(item => item.text !== next)].slice(0, KEEP);
 }
 
 function makeJob(message, source, target, outgoing, freedom) {
@@ -111,6 +131,9 @@ function makeJob(message, source, target, outgoing, freedom) {
         skipTags: options.skipTags.split(','),
         instructions: outgoing ? scopes.outInstructions : scopes.instructions,
         dictionaries: outgoing ? [] : scopes.dictionaries,
+        words: mergeWords(scopes.characterWords, scopes.chatWords),
+        reverse: outgoing,
+        own: outgoing,
         banned: outgoing ? [] : parseBanned(scopes.banned),
     };
 }
@@ -123,7 +146,7 @@ export async function translateMessage(message, { force = false, freedom, quiet 
     const old = recordOf(message);
     if (!message?.mes?.trim() || message.is_system || (old && !force)) return 'skipped';
     const outgoing = old?.direction === 'out';
-    const target = outgoing ? settings().model : settings().target;
+    const target = outgoing ? languages().model : languages().target;
     const source = outgoing ? old.text : message.mes;
     if (!force && isAlready(withoutSeals(seal(source).text), languageCode(target))) return 'skipped';
 
@@ -153,15 +176,18 @@ export async function translateMessage(message, { force = false, freedom, quiet 
             if (message.mes !== start.mes || message.swipe_id !== start.swipe) {
                 // Swiped away while waiting: keep the result with the swipe it belongs to.
                 const info = message.swipe_info?.[start.swipe];
-                if (info && message.swipes?.[start.swipe] === start.mes) info.extra = { ...info.extra, [KEY]: record };
+                if (info && message.swipes?.[start.swipe] === start.mes) {
+                    const before = info.extra?.[KEY];
+                    info.extra = { ...info.extra, [KEY]: { ...record, past: before?.hash === record.hash ? pastOf(before, record.text) : [] } };
+                }
                 await ctx().saveChat();
                 return 'skipped';
             }
             message.extra = message.extra ?? {};
-            message.extra[KEY] = record;
+            message.extra[KEY] = { ...record, past: pastOf(recordOf(message), record.text) };
         }
         show(message);
-        status.done(result.leftover);
+        status.done(result.leftover, result.missed);
         await ctx().saveChat();
         return 'done';
     } catch (error) {
@@ -179,22 +205,73 @@ export async function translateMessage(message, { force = false, freedom, quiet 
     }
 }
 
+/** An older message of the user, turned into the language the AI reads. Returns like translateMessage. */
+export async function translateOwn(message, { quiet = false } = {}) {
+    const source = message?.mes;
+    if (!source?.trim() || message.is_system || recordOf(message)) return 'skipped';
+    jobs.get(message)?.controller.abort();
+    const mine = { controller: new AbortController() };
+    jobs.set(message, mine);
+    const chat = ctx().getCurrentChatId();
+    const status = showStatus(message, () => mine.controller.abort());
+    try {
+        const result = await translate(makeJob(message, source, languages().model, true), messages => request(messages, mine.controller.signal), step => status.step(step));
+        if (jobs.get(message) !== mine) return 'skipped';
+        if (result.nothing || ctx().getCurrentChatId() !== chat || message.mes !== source) {
+            status.close();
+            if (result.nothing && !quiet) toastr.info('코드나 그림만 있어서 번역할 글이 없어요.', '나랏말');
+            return 'skipped';
+        }
+        message.mes = stripMarkers(result.text);
+        if (message.swipes) message.swipes[message.swipe_id ?? 0] = message.mes;
+        const saved = keepTyped(message, source);
+        show(message);
+        status.done(result.leftover, result.missed);
+        await saved;
+        return 'done';
+    } catch (error) {
+        if (jobs.get(message) !== mine) return 'skipped';
+        if (error.name === 'AbortError') {
+            status.close();
+            return 'skipped';
+        }
+        console.error('[나랏말]', error);
+        status.fail(error.message, () => translateOwn(message));
+        return 'failed';
+    } finally {
+        if (jobs.get(message) === mine) jobs.delete(message);
+        else status.close();
+    }
+}
+
+/** Translates text the user wrote, with the voice notes, word book and earlier exchange of this chat. */
+export async function translateText(message, source, signal) {
+    const result = await translate(makeJob(message, source, languages().model, true), messages => request(messages, signal));
+    if (result.missed.length) toastr.info(`사전과 다르게 옮긴 낱말이 있어요: ${result.missed.join(', ')}`, '나랏말', { escapeHtml: true });
+    return result;
+}
+
+/** The model reads the translation, the screen shows what was typed. */
+export function keepTyped(message, source) {
+    message.extra = message.extra ?? {};
+    message.extra[KEY] = { direction: 'out', hash: hash(message.mes), text: source, view: 'translated' };
+    message.extra.display_text = source;
+    return ctx().saveChat();
+}
+
 /** Korean typed by the user: the model gets the translation, the screen keeps what was typed. */
 export async function translateOutgoing(message) {
-    const { model } = settings();
+    const { model } = languages();
     const source = message.mes;
     if (!source?.trim() || message.is_system || recordOf(message) || isAlready(withoutSeals(seal(source).text), languageCode(model))) return;
     const controller = new AbortController();
     const waiting = toastr.info('내 글을 옮기는 중이에요. 누르면 원문 그대로 보내요.', '나랏말', { timeOut: 0, extendedTimeOut: 0, onclick: () => controller.abort() });
     jobs.set(message, { controller });
     try {
-        const result = await translate(makeJob(message, source, model, true), messages => request(messages, controller.signal));
+        const result = await translateText(message, source, controller.signal);
         if (result.nothing || message.mes !== source) return;
-        message.extra = message.extra ?? {};
         message.mes = stripMarkers(result.text);
-        message.extra[KEY] = { direction: 'out', hash: hash(message.mes), text: source, view: 'translated' };
-        message.extra.display_text = source;
-        await ctx().saveChat();
+        await keepTyped(message, source);
     } catch (error) {
         if (error.name !== 'AbortError') toastr.warning(`원문 그대로 보냈어요. ${error.message}`, '내 글 번역 실패', { escapeHtml: true });
     } finally {
@@ -205,7 +282,7 @@ export async function translateOutgoing(message) {
 
 export async function toggle(message) {
     const record = recordOf(message);
-    if (!record) return translateMessage(message, { force: true });
+    if (!record) return direction(message) === 'out' ? translateOwn(message) : translateMessage(message, { force: true });
     record.view = record.view === 'original' ? 'translated' : 'original';
     show(message);
     await ctx().saveChat();
@@ -214,10 +291,22 @@ export async function toggle(message) {
 export async function saveEdit(message, text) {
     const record = recordOf(message);
     if (!record) return;
+    record.past = pastOf(record, text);
     record.text = text;
     record.manual = true;
     record.leftover = [];
     record.view = 'translated';
+    show(message);
+    await ctx().saveChat();
+}
+
+/** Swaps an earlier translation back in; the current one takes its place in the list. */
+export async function restore(message, index) {
+    const record = recordOf(message);
+    const chosen = record?.past?.[index];
+    if (!chosen) return;
+    const past = pastOf(record, chosen.text);
+    Object.assign(record, version(chosen), { past, leftover: [], view: 'translated' });
     show(message);
     await ctx().saveChat();
 }
@@ -240,6 +329,16 @@ export function showAll() {
     for (const message of ctx().chat) if (recordOf(message)?.footnotes?.length) show(message);
 }
 
+/** What the user really typed in this chat, newest last. */
+export function ownTurns() {
+    return ctx().chat.filter(message => message.is_user && !message.is_system && message.mes?.trim()).map(message => {
+        const record = recordOf(message);
+        if (record) return record.direction === 'out' ? record.text : message.mes;
+        // Another translator keeps what was typed as the shown text.
+        return message.extra?.display_text || message.mes;
+    });
+}
+
 let bulk = null;
 export const bulkRunning = () => Boolean(bulk);
 export function stopBulk() {
@@ -248,27 +347,37 @@ export function stopBulk() {
     if (bulk.message) cancel(bulk.message);
 }
 
-/** message object -> { mes, target, needed }: the count is refreshed often, the text rarely changes. */
+/** message object -> { mes, pair, way }: the count is refreshed often, the text rarely changes. */
 const checked = new WeakMap();
 
-function needsTranslation(message, target) {
+/** 'in': into the language the user reads. 'out': the user's own words into the language of the AI. '': nothing to do. */
+function direction(message, { target, model } = languages()) {
+    const pair = `${target}|${model}`;
     const known = checked.get(message);
-    if (known && known.mes === message.mes && known.target === target) return known.needed;
-    const needed = !isAlready(withoutSeals(seal(message.mes).text), target);
-    checked.set(message, { mes: message.mes, target, needed });
-    return needed;
+    if (known && known.mes === message.mes && known.pair === pair) return known.way;
+    const text = withoutSeals(seal(message.mes).text);
+    let way = isAlready(text, languageCode(target)) ? '' : 'in';
+    if (!way && message.is_user && !isAlready(text, languageCode(model))) way = 'out';
+    checked.set(message, { mes: message.mes, pair, way });
+    return way;
 }
 
-export function untranslated() {
-    const target = languageCode(settings().target);
-    return ctx().chat.filter(message => !message.is_system && !message.is_user && message.mes?.trim() && !recordOf(message) && needsTranslation(message, target));
+/** @param {'char'|'user'|'all'} who */
+export function untranslated(who = 'char') {
+    const pair = languages();
+    return ctx().chat.filter(message => {
+        if (message.is_system || !message.mes?.trim() || (who !== 'all' && Boolean(message.is_user) !== (who === 'user')) || recordOf(message)) return false;
+        // Another translator already sent this one and shows what the user typed.
+        if (message.is_user && message.extra?.display_text) return false;
+        return Boolean(direction(message, pair));
+    });
 }
 
-export async function translateAll(onProgress) {
+export async function translateAll(who, onProgress) {
     if (bulk) return null;
     const run = bulk = { stopped: false, message: null };
     const chat = ctx().getCurrentChatId();
-    const list = untranslated();
+    const list = untranslated(who);
     const total = { done: 0, failed: 0, all: list.length, stopped: false };
     let streak = 0;
     try {
@@ -276,7 +385,7 @@ export async function translateAll(onProgress) {
             if (run.stopped || ctx().getCurrentChatId() !== chat) break;
             run.message = message;
             onProgress(total);
-            const result = await translateMessage(message, { quiet: true });
+            const result = await (direction(message) === 'out' ? translateOwn : translateMessage)(message, { quiet: true });
             if (result === 'done') total.done++;
             if (result === 'failed') total.failed++;
             streak = result === 'failed' ? streak + 1 : 0;

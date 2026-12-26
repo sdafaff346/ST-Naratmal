@@ -1,7 +1,8 @@
 import { ctx, chatCharacters } from './store.js';
-import { buildAnalysis } from './prompt.js';
+import { buildAnalysis, buildWordSearch } from './prompt.js';
 import { cardNames, parseAnalysis } from './cards.js';
-import { request } from './request.js';
+import { parseWords } from './words.js';
+import { helperProfile, request } from './request.js';
 
 const LIMITS = { description: 14000, personality: 3000, scenario: 4000, first_mes: 5000, mes_example: 5000 };
 
@@ -23,9 +24,24 @@ async function gather(avatar) {
     return parts.join('\n\n').replaceAll('{{char}}', character.name).replaceAll('{{user}}', ctx().name1 || 'User');
 }
 
+/** One note about the user, from what they typed themselves. */
+export async function analyseUser(turns, target, signal) {
+    const material = turns.slice(-30).map((text, index) => `[${index + 1}]\n${text.slice(0, 1500)}`).join('\n\n');
+    const self = ctx().name1 || 'User';
+    const [card] = parseAnalysis(await request(buildAnalysis({ material, target, mode: 'me', self }), signal, helperProfile())).cards;
+    return card ? [{ ...card, name: '{{user}}', aliases: '', main: false, check: false }] : [];
+}
+
 /** @param {'profile'|'cards'|'people'} mode */
 export async function analyse(avatar, mode, knownCards, target, signal) {
     const material = await gather(avatar);
     const known = mode === 'people' ? knownCards.map(card => cardNames(card).join(', ')).join('\n') : '';
-    return parseAnalysis(await request(buildAnalysis({ material, known, target, mode }), signal));
+    return parseAnalysis(await request(buildAnalysis({ material, known, target, mode }), signal, helperProfile()));
+}
+
+/** Drafts for the word book, without the words that are already in it. */
+export async function findWords(avatar, knownWords, target, signal) {
+    const material = await gather(avatar);
+    const known = knownWords.map(word => word.source).join('\n');
+    return parseWords(await request(buildWordSearch({ material, known, target }), signal, helperProfile()), knownWords);
 }
