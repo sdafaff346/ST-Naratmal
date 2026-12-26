@@ -22,6 +22,9 @@
 .nrt-pick { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 12px; text-align: left; cursor: pointer; }
 .nrt-pick input { flex: none; margin: 5px 0 0; }
 .nrt-pick small { display: block; opacity: .75; }
+.nrt-pick > span { min-width: 0; overflow-wrap: anywhere; }
+.nrt-groups { gap: 4px 20px; }
+.nrt-choose { max-height: 46vh; margin: 4px 0 8px; padding: 12px 10px 0; overflow: auto; border: 1px solid var(--nrt-line); border-radius: 8px; }
 #nrt-input { order: 2; }
 #nrt-input[hidden] { display: none !important; }
 .nrt section { margin-top: 18px; }

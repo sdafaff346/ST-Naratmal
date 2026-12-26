@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyRecords, adoptForeign, clearForeign, countForeign, makeRecords, matchRecords, readRecords, wipeRecords } from '../src/records.js';
-import { hash, untranslated } from '../src/messages.js';
+import { hash, isUnwanted, removeTranslations, translated, untranslated } from '../src/messages.js';
 import { newCard, useCharMacro, withNames } from '../src/cards.js';
 import { buildAnalysis } from '../src/prompt.js';
 import { languages } from '../src/store.js';
@@ -103,4 +103,20 @@ test('one-person bots use {{char}}, others keep names', () => {
     assert.equal(filled.name, 'Mabel');
     assert.equal(filled.habits, 'Mabel teases Baker');
     assert.match(JSON.stringify(buildAnalysis({ material: 'x', known: [], target: 'Korean', mode: 'cards' })), /\{\{char\}\}/);
+});
+
+test('chosen translations go, the original stays', async () => {
+    const two = reply('Warm bread.', record('Warm bread.', '따뜻한 빵.'));
+    two.swipes.push('Cold bread.');
+    two.swipe_info.push({ extra: record('Cold bread.', '식은 빵.') });
+    chat = [mine('Good morning.', record('Good morning.', '좋은 아침.', { direction: 'out' })), two, reply('Hot tea.', record('Hot tea.', '뜨거운 차.'))];
+    assert.deepEqual(translated().map(message => message.mes), ['Hot tea.', 'Warm bread.', 'Good morning.']);
+    assert.equal(await removeTranslations([chat[0], two]), 2);
+    assert.equal(chat[0].mes, '좋은 아침.');
+    assert.equal(two.mes, 'Warm bread.');
+    assert.deepEqual([two.extra, two.swipe_info[0].extra], [{}, {}]);
+    assert.equal(two.swipe_info[1].extra.naratmal.text, '식은 빵.');
+    assert.equal(isUnwanted(two), true);
+    assert.equal(chat[2].extra.naratmal.text, '뜨거운 차.');
+    assert.equal(await removeTranslations([two]), 0);
 });

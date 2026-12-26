@@ -1,13 +1,14 @@
 import { ctx, renameCharacter, settings } from './src/store.js';
-import { cancel, isBusy, keepTyped, markButtons, recordOf, refresh, toggle, translateMessage, translateOutgoing, whenChanged } from './src/messages.js';
+import { cancel, isBusy, isUnwanted, keepTyped, markButtons, recordOf, refresh, toggle, translateMessage, translateOutgoing, whenChanged } from './src/messages.js';
 import { createInputButton, refreshInputButton, takeDraft } from './src/input.js';
 import { adopt } from './src/records.js';
-import { createPanel, openCompare, refreshCount, refreshPanel, runBulk, toggleFootnote } from './src/ui.js';
+import { askRemove, createPanel, openCompare, refreshCount, refreshPanel, runBulk, toggleFootnote } from './src/ui.js';
 
 const BUTTONS = `
 <div class="mes_button nrt-toggle fa-solid fa-language" title="나랏말로 번역"></div>
 <div class="mes_button nrt-again nrt-needs fa-solid fa-rotate" title="다시 번역" hidden></div>
-<div class="mes_button nrt-compare nrt-needs fa-solid fa-scale-balanced" title="원문과 비교하고 고치기" hidden></div>`;
+<div class="mes_button nrt-compare nrt-needs fa-solid fa-scale-balanced" title="원문과 비교하고 고치기" hidden></div>
+<div class="mes_button nrt-remove nrt-needs fa-solid fa-eraser" title="번역만 지우기" hidden></div>`;
 
 function addButtons(root) {
     for (const holder of root.querySelectorAll('.extraMesButtons')) {
@@ -27,13 +28,15 @@ function markAll() {
 }
 
 async function onClick(event) {
-    const target = event.target.closest?.('.nrt-toggle, .nrt-again, .nrt-compare, .nrt-fn, .custom-nrt-fn');
+    const target = event.target.closest?.('.nrt-toggle, .nrt-again, .nrt-compare, .nrt-remove, .nrt-fn, .custom-nrt-fn');
     const element = target?.closest('#chat .mes[mesid]');
     if (!element) return;
     const message = ctx().chat[Number(element.getAttribute('mesid'))];
     if (!message) return;
     if (target.matches('.nrt-fn, .custom-nrt-fn')) {
         toggleFootnote(target, recordOf(message));
+    } else if (target.matches('.nrt-remove')) {
+        await askRemove(message);
     } else if (!settings().enabled) {
         toastr.info('나랏말이 꺼져 있어요. 확장 설정에서 켜 주세요.', '나랏말');
     } else if (target.matches('.nrt-toggle')) {
@@ -109,7 +112,7 @@ function listen() {
         const message = ctx().chat[id];
         if (!message) return;
         if (recordOf(message)) refresh(id, false);
-        else if (auto() && !message.is_user && message.swipes?.[message.swipe_id] && message.swipes[message.swipe_id] === message.mes) translateMessage(message);
+        else if (auto() && !isUnwanted(message) && !message.is_user && message.swipes?.[message.swipe_id] && message.swipes[message.swipe_id] === message.mes) translateMessage(message);
         markAll();
     });
     eventSource.on(eventTypes.MESSAGE_UPDATED, id => { refresh(Number(id), auto()); });

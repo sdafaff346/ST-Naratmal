@@ -338,6 +338,39 @@ export async function restore(message, index) {
     await ctx().saveChat();
 }
 
+/** Texts whose translation the user took away: swiping back to them must not translate them again. */
+const unwanted = new Set();
+export const isUnwanted = message => unwanted.has(hash(message.mes));
+
+/** Takes the translation off one version of a message. The user's own message gets the typed words back. */
+export function strip(message, extra, live) {
+    const record = extra[KEY];
+    if (live && record?.direction === 'out' && record.hash === hash(message.mes)) {
+        message.mes = record.text;
+        if (message.swipes) message.swipes[message.swipe_id ?? 0] = record.text;
+    }
+    if (record) unwanted.add(record.direction === 'out' ? hash(record.text) : record.hash);
+    delete extra[KEY];
+    delete extra.display_text;
+}
+
+/** Messages that show a translation of ours now, newest first. */
+export const translated = () => ctx().chat.filter(message => recordOf(message)).reverse();
+
+/** Removes the translations of the given messages as they are on screen; other swipes keep theirs. */
+export async function removeTranslations(messages) {
+    let count = 0;
+    for (const message of messages) {
+        cancel(message);
+        if (!ctx().chat.includes(message) || !recordOf(message)) continue;
+        strip(message, message.extra, true);
+        show(message);
+        count++;
+    }
+    if (count) await ctx().saveChat();
+    return count;
+}
+
 /** After an edit elsewhere: re-show a matching translation, or drop an outdated one. */
 export function refresh(id, auto) {
     const message = ctx().chat[id];

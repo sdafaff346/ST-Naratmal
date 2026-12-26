@@ -3,7 +3,7 @@ import { LANGUAGES, languageLabel } from './language.js';
 import { paint, watchTheme } from './theme.js';
 import { refreshInputButton } from './input.js';
 import { adoptForeign, applyRecords, clearForeign, countForeign, countRecords, makeRecords, matchRecords, readRecords, wipeRecords } from './records.js';
-import { bulkRunning, forgetLevels, ownTurns, recordOf, restore, saveEdit, showAll, stopBulk, translateAll, translateMessage, untranslated } from './messages.js';
+import { bulkRunning, forgetLevels, ownTurns, recordOf, removeTranslations, restore, saveEdit, showAll, stopBulk, translateAll, translateMessage, translated, untranslated } from './messages.js';
 import { CARD_FIELDS, newCard, sameCard, useCharMacro, withNames } from './cards.js';
 import { newWord, sameWord } from './words.js';
 import { analyse, analyseUser, findWords } from './analysis.js';
@@ -220,6 +220,8 @@ function recordsSection() {
     return `<section><h4>이 채팅의 번역 기록</h4>
 <p class="nrt-hint">나랏말 번역 ${total}개. 파일로 받아 다른 기기나 복사한 채팅으로 옮겨요. 원문이 똑같은 메시지를 찾아 넣어서 순서가 달라도 돼요.</p>
 <div class="nrt-row">${button('records-save', '기록 파일 받기', total ? '' : 'disabled')}${button('records-open', '기록 불러오기')}<input type="file" accept=".json,application/json" data-records hidden></div>
+<p class="nrt-hint">나랏말 번역만 지우고 원문을 남겨요.</p>
+<div class="nrt-row">${button('records-pick', '골라서 지우기', total ? '' : 'disabled')}${button('records-wipe', '모두 지우기', total ? '' : 'disabled')}</div>
 <p class="nrt-hint">다른 확장이 남긴 번역 ${other.char + other.user}개. 가져오면 나랏말에서 비교하고 고칠 수 있고, 지우면 원문이 보여요.</p>
 <div class="nrt-row">${button('records-adopt', '나랏말로 가져오기', other.char + other.user ? '' : 'disabled')}${button('records-clear', '지우고 원문 보기', other.char + other.user ? '' : 'disabled')}</div></section>`;
 }
@@ -576,7 +578,55 @@ async function reset() {
     toastr.success('초기화했어요.', '나랏말');
 }
 
+const OWN_BACK = '내 글은 내가 쓴 말로 돌아가고, 그때부터 AI도 그 글을 읽어요.';
+
+export async function askRemove(message) {
+    const record = recordOf(message);
+    if (!record) return;
+    const words = record.direction === 'out' ? OWN_BACK : '원문만 남아요.';
+    if (!await ctx().Popup.show.confirm('이 번역을 지울까요?', `${words} 이전 번역도 함께 지워지고, 되돌릴 수 없어요.`)) return;
+    await removeTranslations([message]);
+}
+
+async function pickRemove() {
+    const chat = ctx().getCurrentChatId();
+    const list = translated();
+    if (!list.length) return void toastr.info('지금 화면에 보이는 답변에는 번역이 없어요. 넘겨 둔 다른 답변의 번역은 모두 지우기로 지워요.', '나랏말');
+    const groups = { in: 'AI 답변', out: '내 글' };
+    const of = way => list.filter(message => recordOf(message).direction === way).length;
+    const element = dialog(`<h3>지울 번역 고르기</h3><p class="nrt-hint">최근 메시지부터 보여요. 원문은 남고, 지운 번역은 되돌릴 수 없어요.${of('out') ? ` ${OWN_BACK}` : ''}</p>
+<div class="nrt-row nrt-groups">${Object.entries(groups).filter(([way]) => of(way)).map(([way, label]) => `<label class="nrt-pick"><input type="checkbox" data-way="${way}"><span>${label} ${of(way)}개 모두</span></label>`).join('')}</div>
+<div class="nrt-choose">${list.map((message, index) => {
+        const { direction, text } = recordOf(message);
+        return `<label class="nrt-pick"><input type="checkbox" data-at="${index}" data-of="${direction}"><span>${escape(stripMarkers(text).replace(/\s+/g, ' ').trim().slice(0, 80))}<small>${ctx().chat.indexOf(message)}번 ${escape(message.name)}</small></span></label>`;
+    }).join('')}</div><p class="nrt-hint" aria-live="polite" data-count>고른 번역 0개</p>`);
+    const rows = [...element.querySelectorAll('[data-at]')];
+    element.addEventListener('change', ({ target }) => {
+        if (target.dataset.way) for (const row of rows) if (row.dataset.of === target.dataset.way) row.checked = target.checked;
+        for (const all of element.querySelectorAll('[data-way]')) all.checked = rows.every(row => row.dataset.of !== all.dataset.way || row.checked);
+        element.querySelector('[data-count]').textContent = `고른 번역 ${rows.filter(row => row.checked).length}개`;
+    });
+    if (!await popup(element, '고른 번역 지우기', { wide: false }).show() || ctx().getCurrentChatId() !== chat) return;
+    const chosen = rows.filter(row => row.checked).map(row => list[row.dataset.at]);
+    if (!chosen.length) return void toastr.info('고른 번역이 없어서 지우지 않았어요.', '나랏말');
+    const count = await removeTranslations(chosen);
+    refreshPanel();
+    toastr.success(`번역 ${count}개를 지웠어요.`, '나랏말');
+}
+
+async function wipeAll() {
+    const chat = ctx().getCurrentChatId();
+    const { char, user } = countRecords();
+    if (!await ctx().Popup.show.confirm(`이 채팅의 나랏말 번역 ${char + user}개를 모두 지울까요?`, `넘겨 둔 다른 답변의 번역까지 지우고 원문만 남겨요.${user ? ` ${OWN_BACK}` : ''} 되돌릴 수 없으니 필요하면 먼저 기록 파일을 받아 두세요.`)) return;
+    if (ctx().getCurrentChatId() !== chat) return;
+    await wipeRecords();
+    refreshPanel();
+    toastr.success('이 채팅의 번역을 모두 지웠어요.', '나랏말');
+}
+
 async function recordAction(act) {
+    if (act === 'records-pick') return pickRemove();
+    if (act === 'records-wipe') return wipeAll();
     if (act === 'reset') return reset();
     if (act === 'records-open') return root.querySelector('[data-records]').click();
     if (act === 'records-save') return saveFile('naratmal-records', makeRecords().text);

@@ -2,7 +2,7 @@
 // translators left, and wipe them. Records are matched by the text itself, so message numbers do not matter.
 
 import { KEY, ctx } from './store.js';
-import { KEEP, cancelAll, hash, pastOf, prepare, recordOf } from './messages.js';
+import { KEEP, cancelAll, hash, pastOf, prepare, recordOf, strip } from './messages.js';
 
 const APP = 'naratmal-records';
 const FOREIGN = ['display_text', 'reasoning_display_text'];
@@ -156,14 +156,8 @@ export function countRecords() {
 export async function wipeRecords() {
     cancelAll();
     for (const slot of everySlot()) {
-        const record = ours(slot);
         if (!slot.extra[KEY]) continue;
-        if (slot.live && record?.direction === 'out') {
-            slot.message.mes = record.text;
-            if (slot.message.swipes) slot.message.swipes[slot.message.swipe_id ?? 0] = record.text;
-        }
-        delete slot.extra[KEY];
-        delete slot.extra.display_text;
+        strip(slot.message, slot.extra, slot.live);
         syncLive(slot);
     }
     await finish();
