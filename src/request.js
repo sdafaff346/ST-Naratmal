@@ -24,7 +24,7 @@ function explain(error) {
         [/401|unauthorized|invalid api key/i, 'API 키가 맞지 않아요. 커넥션 프로필을 확인해 주세요.'],
         [/failed to fetch|econnrefused|enotfound/i, '모델 서버에 연결하지 못했어요.'],
     ].find(([pattern]) => pattern.test(detail))?.[1];
-    return Object.assign(new Error(`${known ? `${known} ` : ''}(${detail.slice(0, 300)})`), { request: true });
+    return Object.assign(new Error(known ? `${known} (${detail.slice(0, 300)})` : detail.slice(0, 300)), { request: true });
 }
 
 async function send(messages, maxTokens, signal) {

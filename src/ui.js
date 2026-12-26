@@ -38,14 +38,15 @@ let textScope = 'common';
 let cardScope = 'character';
 let chosen = '';
 let job = null;
+let progress = '';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
 const options = (map, value) => Object.entries(map).map(([key, label]) => `<option value="${escape(key)}"${key === value ? ' selected' : ''}>${escape(label)}</option>`).join('');
-const check = (key, label, hint = '') => `<label class="nrt-check"><input type="checkbox" data-set="${key}"${settings()[key] ? ' checked' : ''}><span>${label}${hint ? `<small>${hint}</small>` : ''}</span></label>`;
+const check = (key, label, hint = '') => `<label class="nrt-check"><span>${label}${hint ? `<small>${hint}</small>` : ''}</span><input type="checkbox" class="nrt-switch" data-set="${key}"${settings()[key] ? ' checked' : ''}></label>`;
 const field = (label, control, hint = '') => `<label class="nrt-field"><span>${label}</span>${control}${hint ? `<small>${hint}</small>` : ''}</label>`;
-const pick = (key, map) => `<select class="text_pole" data-set="${key}">${options(map, settings()[key])}</select>`;
+const choice = (key, label, map, hint = '') => `<label class="nrt-choice"><span>${label}</span><select class="nrt-value" data-set="${key}">${options(map, settings()[key])}</select>${hint ? `<small>${hint}</small>` : ''}</label>`;
 const number = (key, min, max) => `<input class="text_pole" type="number" data-set="${key}" min="${min}" max="${max}" value="${settings()[key]}">`;
-const segments = (name, map, value) => `<div class="nrt-segments" role="group">${Object.entries(map).map(([key, label]) => `<button type="button" data-${name}="${key}" aria-pressed="${key === value}">${label}</button>`).join('')}</div>`;
+const segments = (name, map, value) => `<div class="nrt-segments nrt-by-${name}" role="group">${Object.entries(map).map(([key, label]) => `<button type="button" data-${name}="${key}" aria-pressed="${key === value}">${label}</button>`).join('')}</div>`;
 const button = (action, label, extra = '') => `<button type="button" class="nrt-button" data-act="${action}" ${extra}>${label}</button>`;
 const empty = words => `<div class="nrt-empty">${settings().mascot ? mascot('idle', settings().motion) : ''}<p>${words}</p></div>`;
 
@@ -61,33 +62,46 @@ function memberPicker() {
     return field('캐릭터', `<select class="text_pole" data-pick="member">${members.map(item => `<option value="${escape(item.avatar)}"${item === now ? ' selected' : ''}>${escape(item.name)}</option>`).join('')}</select>`);
 }
 
-function bulkRow() {
-    if (bulkRunning()) return `${button('bulk-stop', '멈추기')}<span class="nrt-progress" role="status"></span>`;
-    const waiting = ctx().getCurrentChatId() ? untranslated().length : 0;
-    return button('bulk', waiting ? `남은 답변 ${waiting}개 번역` : '번역할 답변 없음', waiting ? '' : 'disabled');
+const waitingCount = () => ctx().getCurrentChatId() ? untranslated().length : 0;
+
+function bulkRow(waiting = waitingCount()) {
+    if (bulkRunning()) return `${button('bulk-stop', '멈추기')}<span class="nrt-progress" role="status">${progress}</span>`;
+    return button('bulk', waiting ? `남은 답변 ${waiting}개 번역` : '번역할 답변 없음', waiting ? '' : 'disabled').replace('nrt-button', 'nrt-button nrt-main');
+}
+
+function headline(waiting = waitingCount()) {
+    if (!settings().enabled) return '꺼져 있어요. 망아지도 쉬는 중이에요.';
+    return waiting ? `옮길 답변 ${waiting}개` : '옮길 글을 기다리고 있어요.';
 }
 
 /** Keeps the count right without redrawing what the user is typing in. */
 export function refreshCount() {
-    const row = root?.querySelector('.nrt-bulk');
-    if (row && !bulkRunning()) row.innerHTML = bulkRow();
+    if (!root) return;
+    const waiting = waitingCount();
+    const row = root.querySelector('.nrt-bulk');
+    if (row && !bulkRunning()) row.innerHTML = bulkRow(waiting);
+    const line = root.querySelector('.nrt-top small');
+    if (line) line.textContent = headline(waiting);
 }
+
+/** Work that ends in the background only redraws its own page, so text being typed on another one stays. */
+const redraw = page => tab === page ? refreshPanel() : refreshCount();
 
 function basePage() {
     const data = settings();
     const list = profiles();
-    const known = { '': '지금 실리태번에 연결된 모델', ...Object.fromEntries(list.map(item => [item.id, item.name])) };
+    const known = { '': '지금 연결된 모델', ...Object.fromEntries(list.map(item => [item.id, item.name])) };
     if (data.profile && !known[data.profile]) known[data.profile] = '없어진 프로필 (다시 골라 주세요)';
     return `
-${field('번역할 모델', pick('profile', known), list.length ? '커넥션 프로필에서 골라요. API 키는 나랏말에 저장하지 않아요.' : '커넥션 프로필을 만들면 채팅과 다른 모델로 번역할 수 있어요.')}
+${choice('profile', '번역할 모델', known, list.length ? '커넥션 프로필에서 골라요. API 키는 나랏말에 저장하지 않아요.' : '커넥션 프로필을 만들면 채팅과 다른 모델로 번역할 수 있어요.')}
 ${check('autoIn', '답변이 오면 자동으로 번역', '꺼도 메시지의 번역 버튼으로 쓸 수 있어요.')}
 ${check('autoOut', '내가 쓴 글도 번역해서 보내기', '화면에는 내가 쓴 글이 남고, AI에게는 번역이 가요.')}
-<div class="nrt-field nrt-freedom"><span id="nrt-freedom-label">번역 방식: <b>${FREEDOM[data.freedom][0]}</b></span>
-<input type="range" min="1" max="5" step="1" value="${data.freedom}" data-set="freedom" aria-labelledby="nrt-freedom-label" aria-valuetext="${FREEDOM[data.freedom][0]}">
+<div class="nrt-freedom"><div class="nrt-between" id="nrt-freedom-label"><span>번역 방식</span><b>${FREEDOM[data.freedom][0]}</b></div>
+<input type="range" min="1" max="5" step="1" value="${data.freedom}" style="--nrt-at:${(data.freedom - 1) * 25}%" data-set="freedom" aria-labelledby="nrt-freedom-label" aria-valuetext="${FREEDOM[data.freedom][0]}">
 <div class="nrt-ends"><span>말뜻 그대로</span><span>의역</span></div>
 <small>${FREEDOM[data.freedom][1]} 어느 쪽을 골라도 빠뜨리거나 줄이지 않고 세세하게 옮겨요.</small></div>
-${field('역주', pick('footnotes', { off: '달지 않기', few: '꼭 필요할 때만', many: '자세히' }), '모르면 이해하기 어려운 말장난이나 문화를 짧게 풀어 줘요.')}
-${data.footnotes === 'off' ? '' : field('역주 보는 방법', pick('footnoteMode', { tap: '작은 번호를 누르면 보기', below: '문단 바로 아래', end: '글 맨 아래에 접어 두기', off: '숨기기' }))}
+${choice('footnotes', '역주', { off: '달지 않기', few: '꼭 필요할 때만', many: '자세히' }, '모르면 이해하기 어려운 말장난이나 문화를 짧게 풀어 줘요.')}
+${data.footnotes === 'off' ? '' : choice('footnoteMode', '역주 보는 방법', { tap: '번호를 누르면 보기', below: '문단 바로 아래', end: '글 맨 아래에 접기', off: '숨기기' })}
 <div class="nrt-row nrt-bulk">${bulkRow()}</div>`;
 }
 
@@ -105,9 +119,9 @@ ${blocked ? empty('채팅을 열면 여기에 적을 수 있어요.') : Object.e
 function cardList(cards) {
     if (!cards.length) return empty(cardScope === 'chat' ? '이 채팅에만 쓸 카드가 없어요. 없으면 캐릭터 카드를 그대로 써요.' : '아직 말투 카드가 없어요. 직접 쓰거나 AI에게 초안을 맡겨 보세요.');
     return `<ul class="nrt-cards">${cards.map(card => `<li>
-<input type="checkbox" data-card-on="${escape(card.id)}"${card.enabled ? ' checked' : ''} aria-label="${escape(card.name)} 카드 사용">
 <button type="button" class="nrt-card" data-act="card-edit" data-id="${escape(card.id)}"><b>${escape(card.koName || card.name)}</b>${card.main ? '<i>주인공</i>' : ''}${card.check ? '<i class="nrt-warn">원작 확인 필요</i>' : ''}<span>${escape(card.level || card.tone || '말투를 적어 주세요')}</span></button>
-<button type="button" class="nrt-icon fa-solid fa-trash-can" data-act="card-delete" data-id="${escape(card.id)}" title="지우기" aria-label="${escape(card.name)} 카드 지우기"></button></li>`).join('')}</ul>`;
+<button type="button" class="nrt-icon fa-solid fa-trash-can" data-act="card-delete" data-id="${escape(card.id)}" title="지우기" aria-label="${escape(card.name)} 카드 지우기"></button>
+<input type="checkbox" class="nrt-switch" data-card-on="${escape(card.id)}"${card.enabled ? ' checked' : ''} aria-label="${escape(card.name)} 카드 사용"></li>`).join('')}</ul>`;
 }
 
 function peoplePage() {
@@ -157,7 +171,7 @@ export function refreshPanel() {
     const data = settings();
     data.freedom = Math.min(5, Math.max(1, Math.round(data.freedom) || 3));
     root.querySelector('.nrt-content').innerHTML = `
-<div class="nrt-head">${data.mascot ? mascot(data.enabled ? 'done' : 'idle', data.motion) : ''}${check('enabled', data.enabled ? '나랏말 켜짐' : '나랏말 꺼짐', data.enabled ? '옮길 글을 기다리고 있어요.' : '망아지가 쉬고 있어요.')}</div>
+<div class="nrt-top">${data.mascot ? mascot(data.enabled ? 'calm' : 'idle', data.motion) : ''}${check('enabled', '<b>나랏말</b>', headline())}</div>
 ${warning()}
 ${segments('tab', { base: '번역', text: '지시문', people: '인물', more: '더보기' }, tab)}
 <div class="nrt-page">${PAGES[tab]()}</div>`;
@@ -180,7 +194,7 @@ function cardForm(card) {
         return field(label, rows === 1
             ? `<input class="text_pole" data-field="${key}" value="${escape(card[key])}" placeholder="${escape(hint)}">`
             : `<textarea class="text_pole" rows="${rows}" data-field="${key}" placeholder="${escape(hint)}">${escape(card[key])}</textarea>`);
-    }).join('')}<label class="nrt-check"><input type="checkbox" data-field="main"${card.main ? ' checked' : ''}><span>주인공<small>이름이 안 나와도 말투를 항상 참고해요.</small></span></label>`;
+    }).join('')}<label class="nrt-check"><span>주인공<small>이름이 안 나와도 말투를 항상 참고해요.</small></span><input type="checkbox" class="nrt-switch" data-field="main"${card.main ? ' checked' : ''}></label>`;
 }
 
 function readForm(element) {
@@ -201,7 +215,6 @@ async function editCard(id) {
     const { cards } = scope;
     const old = cards.find(card => card.id === id);
     const element = dialog(`<h3>${old ? '말투 카드 고치기' : '새 말투 카드'}</h3>${cardForm(old ?? newCard())}`);
-    const save = saveCards;
     const where = cardScope;
     if (!await popup(element, '저장').show()) return;
     const values = readForm(element);
@@ -212,7 +225,7 @@ async function editCard(id) {
     if (old) Object.assign(old, values, { source: 'manual', check: false });
     else cards.push(newCard(values));
     if (where === 'chat') await saveChatScope();
-    else save();
+    else saveSettings();
     refreshPanel();
 }
 
@@ -250,7 +263,7 @@ async function askAi(mode) {
     try {
         const result = await analyse(character.avatar, mode, known, settings().target, mine.signal);
         job = null;
-        refreshPanel();
+        redraw('people');
         if (mode === 'profile') {
             const words = `${ORIGINS[result.origin]} · ${TYPES[result.type]}${result.work ? `\n원작: ${result.work}` : ''}\n\n${result.reason}`;
             const element = dialog(`<h3>AI는 이렇게 봤어요</h3><p class="nrt-pre">${escape(words)}</p>`);
@@ -273,7 +286,7 @@ async function askAi(mode) {
         if (error.name !== 'AbortError') toastr.error(error.message, '나랏말', { escapeHtml: true });
     } finally {
         if (job === mine) job = null;
-        refreshPanel();
+        redraw('people');
     }
 }
 
@@ -284,12 +297,13 @@ export async function runBulk() {
     }
     if (bulkRunning()) return;
     const running = translateAll(({ done, failed, all }) => {
+        progress = `${done + failed + 1}/${all} 옮기는 중`;
         const label = root?.querySelector('.nrt-progress');
-        if (label) label.textContent = `${done + failed + 1}/${all} 옮기는 중`;
+        if (label) label.textContent = progress;
     });
-    refreshPanel();
+    redraw('base');
     const total = await running;
-    refreshPanel();
+    redraw('base');
     if (!total) return;
     const words = `${total.done}개를 옮겼어요.${total.failed ? ` ${total.failed}개는 실패했어요.` : ''}${total.stopped ? ' 중간에 멈췄어요.' : ''}`;
     if (total.failed) toastr.warning(words, '나랏말');
@@ -347,7 +361,8 @@ function onChange({ target }) {
         if (target.type === 'checkbox') data[set] = target.checked;
         else if (NUMBERS[set]) {
             const [min, max] = NUMBERS[set];
-            data[set] = Math.min(max, Math.max(min, Math.round(Number(target.value)) || min));
+            // An emptied box keeps the old number instead of falling to the minimum.
+            if (target.value.trim()) data[set] = Math.min(max, Math.max(min, Math.round(Number(target.value)) || min));
             target.value = data[set];
         } else data[set] = ['target', 'model'].includes(set) ? target.value.trim() || (set === 'target' ? 'Korean' : 'English') : target.value;
         saveSettings();
@@ -415,6 +430,9 @@ export function createPanel() {
     root.innerHTML = '<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>나랏말</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content nrt-content"></div></div>';
     holder.append(root);
     root.addEventListener('change', onChange);
+    root.addEventListener('input', ({ target }) => {
+        if (target.dataset.set === 'freedom') target.style.setProperty('--nrt-at', `${(target.value - 1) * 25}%`);
+    });
     root.addEventListener('click', onClick);
     // The panel is drawn from live data each time it opens.
     root.querySelector('.inline-drawer-toggle').addEventListener('click', refreshPanel);

@@ -248,9 +248,20 @@ export function stopBulk() {
     if (bulk.message) cancel(bulk.message);
 }
 
+/** message object -> { mes, target, needed }: the count is refreshed often, the text rarely changes. */
+const checked = new WeakMap();
+
+function needsTranslation(message, target) {
+    const known = checked.get(message);
+    if (known && known.mes === message.mes && known.target === target) return known.needed;
+    const needed = !isAlready(withoutSeals(seal(message.mes).text), target);
+    checked.set(message, { mes: message.mes, target, needed });
+    return needed;
+}
+
 export function untranslated() {
     const target = languageCode(settings().target);
-    return ctx().chat.filter(message => !message.is_system && !message.is_user && message.mes?.trim() && !recordOf(message) && !isAlready(withoutSeals(seal(message.mes).text), target));
+    return ctx().chat.filter(message => !message.is_system && !message.is_user && message.mes?.trim() && !recordOf(message) && needsTranslation(message, target));
 }
 
 export async function translateAll(onProgress) {
