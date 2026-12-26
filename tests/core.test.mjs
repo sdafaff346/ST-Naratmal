@@ -81,8 +81,10 @@ test('reply parsing', () => {
     assert.equal(parsed.text, '안녕');
     assert.deepEqual(parsed.notes.map(n => n.source), ['no cap', '520']);
     assert.equal(parseReply('그냥 번역').text, '그냥 번역');
-    assert.throws(() => parseReply('<translation>끊긴'), /끊겼/);
-    assert.throws(() => parseReply(''), /빈 답/);
+    assert.equal(parseReply('<translation>끊긴').cut, true);
+    assert.equal(parseReply('').cut, true);
+    assert.equal(parseReply('<notes>\n- no cap || 진').cut, true);
+    assert.equal(parseReply('<translation>초안</translation> 다시 <translation>완성</translation>').text, '완성');
 });
 test('translate restores protected parts', async () => {
     const out = await translate(job('Hello {{user}}, the oven is on.'), async () => reply('안녕 ⟦0⟧, 오븐 켜 뒀어.'));

@@ -24,11 +24,21 @@ async function gather(avatar) {
     return parts.join('\n\n').replaceAll('{{char}}', character.name).replaceAll('{{user}}', ctx().name1 || 'User');
 }
 
+/** A model that thinks at length may run out of room; then it is asked once more with more of it. */
+async function ask(messages, signal, read) {
+    const reply = await request(messages, signal, helperProfile());
+    try {
+        return read(reply);
+    } catch {
+        return read(await request(messages, signal, helperProfile(), { longer: true }));
+    }
+}
+
 /** One note about the user, from what they typed themselves. */
 export async function analyseUser(turns, target, signal) {
     const material = turns.slice(-30).map((text, index) => `[${index + 1}]\n${text.slice(0, 1500)}`).join('\n\n');
     const self = ctx().name1 || 'User';
-    const [card] = parseAnalysis(await request(buildAnalysis({ material, target, mode: 'me', self }), signal, helperProfile())).cards;
+    const [card] = (await ask(buildAnalysis({ material, target, mode: 'me', self }), signal, parseAnalysis)).cards;
     return card ? [{ ...card, name: '{{user}}', aliases: '', main: false, check: false }] : [];
 }
 
@@ -36,12 +46,12 @@ export async function analyseUser(turns, target, signal) {
 export async function analyse(avatar, mode, knownCards, target, signal) {
     const material = await gather(avatar);
     const known = mode === 'people' ? knownCards.map(card => cardNames(card).join(', ')).join('\n') : '';
-    return parseAnalysis(await request(buildAnalysis({ material, known, target, mode }), signal, helperProfile()));
+    return ask(buildAnalysis({ material, known, target, mode }), signal, parseAnalysis);
 }
 
 /** Drafts for the word book, without the words that are already in it. */
 export async function findWords(avatar, knownWords, target, signal) {
     const material = await gather(avatar);
     const known = knownWords.map(word => word.source).join('\n');
-    return parseWords(await request(buildWordSearch({ material, known, target }), signal, helperProfile()), knownWords);
+    return ask(buildWordSearch({ material, known, target }), signal, reply => parseWords(reply, knownWords));
 }

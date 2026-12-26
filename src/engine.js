@@ -1,9 +1,10 @@
 import { missingSeals, seal, unseal, withoutSeals } from './seal.js';
-import { detectLanguages, languageCode, looksUntranslated } from './language.js';
+import { detectLanguages, isAlready, languageCode, looksUntranslated } from './language.js';
 import { buildReview, buildTranslation } from './prompt.js';
 import { matchHints, matchUserTerms } from './lexicon.js';
 import { matchWords, missedWords } from './words.js';
 import { findBanned } from './banned.js';
+import { mergeLevels, parseScene } from './memory.js';
 import { cleanMarkers, markerNumbers, parseFootnotes, shiftMarkers } from './footnotes.js';
 
 const CHUNK = 7000;
@@ -25,27 +26,58 @@ export function splitText(text, limit = CHUNK) {
     return parts;
 }
 
+const CUT = '답이 계속 중간에 끊겨요. 모델이 생각하는 데 길이를 다 쓴 것 같아요. 더보기 탭에서 응답 길이를 늘리거나, 프리셋의 추론 강도를 낮춰 주세요.';
+
+/** cut: the answer stopped before its closing tag. */
 export function parseReply(reply) {
     const clean = String(reply ?? '').replace(/<(think|thinking|thought|reasoning)\b[\s\S]*?<\/\1\s*>/gi, '').trim();
-    if (!clean) throw new Error('모델이 빈 답을 보냈어요.');
+    if (!clean) return { text: '', notes: [], footnotes: [], scene: [], cut: true };
+    const scene = parseScene(clean.match(/<scene>([\s\S]*?)<\/scene>/i)?.[1]);
     const notesText = clean.match(/<notes>([\s\S]*?)(?:<\/notes>|(?=<translation>))/i)?.[1] ?? '';
     const notes = notesText.split('\n').map(line => line.replace(/^[-*\d.\s]+(?=\S)/, match => /\d/.test(match) && !/[.]/.test(match) ? match : '').split('||').map(part => part.trim()))
         .filter(parts => parts.length >= 2 && parts[0] && parts[1])
         .slice(0, 8).map(([source, meaning, used = '']) => ({ source, meaning, used }));
     const footnotes = parseFootnotes(clean.match(/<footnotes>([\s\S]*?)(?:<\/footnotes>|$)/i)?.[1]);
-    const start = clean.search(/<translation>/i);
+    // The last one counts: some models write a draft first.
+    const start = clean.toLowerCase().lastIndexOf('<translation>');
     if (start >= 0) {
         const body = clean.slice(start + '<translation>'.length);
         const end = body.toLowerCase().lastIndexOf('</translation>');
-        if (end < 0) throw Object.assign(new Error('답이 중간에 끊겼어요. 응답 길이를 늘려 주세요.'), { fatal: true });
-        return { text: body.slice(0, end).trim(), notes, footnotes };
+        return end < 0 ? { text: body.replace(/<\/?[a-z]*$/i, '').trim(), notes, footnotes: [], scene, cut: true } : { text: body.slice(0, end).trim(), notes, footnotes, scene, cut: false };
     }
-    if (/<notes>/i.test(clean) && !/<\/notes>/i.test(clean)) throw Object.assign(new Error('답이 중간에 끊겼어요. 응답 길이를 늘려 주세요.'), { fatal: true });
-    return { text: clean.replace(/<(notes|footnotes)>[\s\S]*?(?:<\/\1>|$)/gi, '').replace(/<\/translation>/i, '').trim(), notes, footnotes };
+    if (['scene', 'notes'].some(tag => new RegExp(`<${tag}>`, 'i').test(clean) && !new RegExp(`</${tag}>`, 'i').test(clean))) return { text: '', notes, footnotes: [], scene, cut: true };
+    return { text: clean.replace(/<(scene|notes|footnotes)>[\s\S]*?(?:<\/\1>|$)/gi, '').replace(/<\/translation>/i, '').trim(), notes, footnotes, scene, cut: false };
 }
 
+const countLines = value => value.split('\n').filter(line => line.trim()).length;
+const ENDED = /[.!?…~)\]"'”’」』*。！？♡♥⟧]$/;
+
+/** Only the closing tag is missing: every line is there and the last one is finished. */
+const onlyTagMissing = (text, source) => countLines(text) >= countLines(source) && ENDED.test(text) && text.length > source.length * .3;
+
+/** A phrase or a line that the model repeats although the source does not. */
+export function loops(text, source) {
+    const again = /(.{12,80}?)\1{4,}/s;
+    if (again.test(text) && !again.test(source)) return true;
+    const most = value => {
+        const seen = new Map();
+        for (const line of value.split('\n').map(item => item.trim())) if (line.length >= 15) seen.set(line, (seen.get(line) ?? 0) + 1);
+        return Math.max(0, ...seen.values());
+    };
+    return most(text) >= most(source) + 3;
+}
+
+/** Whole lines of the source that came back as they were. Short ones may be names or quotes that belong there. */
+export function untouchedLines(text, source, target) {
+    const lines = new Set(text.split('\n').map(line => line.trim()));
+    return source.split('\n').map(line => line.trim()).filter(line => (withoutSeals(line).match(/\p{L}/gu) ?? []).length >= 40 && lines.has(line) && !isAlready(withoutSeals(line), target));
+}
+
+const numbersIn = text => withoutSeals(text).replace(/(\d),(?=\d{3})/g, '$1').match(/\d+/g) ?? [];
+
+
 /** Returns a reason for rejection, or an empty string. */
-function problem(text, source, pieces, target, banned, book) {
+function problem(text, source, pieces, { target, banned, book, game }) {
     if (!text) return { why: 'the translation was empty', hard: true, message: '번역이 비어 있어요.' };
     if (looksUntranslated(withoutSeals(text), target)) return { why: 'the output was not in the target language', hard: true, message: '모델이 번역하지 않거나 거절했어요.' };
     const length = withoutSeals(source).trim().length;
@@ -53,8 +85,14 @@ function problem(text, source, pieces, target, banned, book) {
     const expected = missingSeals(source, pieces);
     const lost = missingSeals(text, pieces).filter(index => !expected.includes(index));
     if (lost.length) return { why: `these markers were missing: ${lost.map(index => `⟦${index}⟧`).join(' ')}` };
-    const lines = value => value.split('\n').filter(line => line.trim()).length;
-    if (lines(source) >= 4 && lines(text) < lines(source) * 0.6) return { why: 'paragraphs or lines were merged or left out' };
+    if (countLines(source) >= 4 && countLines(text) < countLines(source) * 0.6) return { why: 'paragraphs or lines were merged or left out' };
+    if (loops(text, source)) return { why: 'the output repeated itself in a loop' };
+    if (untouchedLines(text, source, target).length) return { why: 'some lines were copied from the source without being translated' };
+    if (game) {
+        const kept = new Set(numbersIn(text));
+        const gone = [...new Set(numbersIn(source))].filter(value => !kept.has(value));
+        if (gone.length) return { why: `these numbers were changed or lost: ${gone.slice(0, 10).join(', ')}` };
+    }
     const words = findBanned(withoutSeals(text), banned);
     const missed = missedWords(withoutSeals(text), book);
     const why = [words.length && `it used forbidden words: ${words.join(', ')}`, missed.length && `it did not use the fixed wording from the word book: ${missed.join(', ')}`].filter(Boolean).join('; ');
@@ -64,11 +102,11 @@ function problem(text, source, pieces, target, banned, book) {
 /**
  * Translates one message.
  * @param {object} job see buildTranslation, plus skipTags, dictionaries, words, reverse and review
- * @param {(messages: object[]) => Promise<string>} request
+ * @param {(messages: object[], options?: {longer?: boolean}) => Promise<string>} request
  */
 export async function translate(job, request, onStep = () => {}) {
     const { text: sealed, pieces } = seal(job.source, job.skipTags);
-    if (!lettersIn(sealed)) return { text: job.source, notes: [], footnotes: [], leftover: [], missed: [], nothing: true };
+    if (!lettersIn(sealed)) return { text: job.source, notes: [], footnotes: [], scene: [], leftover: [], missed: [], nothing: true };
     const target = languageCode(job.target);
     // A forbidden word inside a fixed translation from the word book would reject every attempt; the word book wins there.
     const fixed = matchWords(job.source, job.words ?? [], job.reverse).map(word => word.meaning);
@@ -78,8 +116,11 @@ export async function translate(job, request, onStep = () => {}) {
     const notes = [];
     const footnotes = [];
     const missed = new Set();
+    let scene = [];
+    let halved = 0;
 
-    for (const [index, raw] of parts.entries()) {
+    for (let index = 0; index < parts.length; index++) {
+        const raw = parts[index];
         if (!lettersIn(raw)) {
             done.push(raw);
             continue;
@@ -93,6 +134,10 @@ export async function translate(job, request, onStep = () => {}) {
         const inBook = new Set(words.flatMap(word => word.names.map(name => name.toLowerCase())));
         const part = {
             ...job,
+            // A passage that had to be halved is short of room: only the translation itself is asked for.
+            notes: job.notes && !halved,
+            scene: job.scene && !halved,
+            levels: mergeLevels(job.levels ?? [], scene),
             source,
             languages,
             words,
@@ -100,35 +145,62 @@ export async function translate(job, request, onStep = () => {}) {
             hints: matchHints(plain, languages),
             context: index ? `${job.context ?? ''}\n[just before this passage]\n${parts[index - 1].slice(-600)}\n=> ${done[index - 1].slice(-600)}` : job.context,
         };
-        onStep({ step: 'translate', index, total: parts.length });
+        onStep({ step: 'translate', index, total: parts.length, passes: job.review ? 2 : 1 });
+        const rules = { target, banned, book: words, game: job.profile?.type === 'rpg' };
         const slips = text => findBanned(text, banned).length + missedWords(withoutSeals(text), words).length;
         let best = null;
         let failure = null;
+        /** A cut-off answer is asked for once more with room to finish. */
+        const ask = async messages => {
+            const first = parseReply(await request(messages));
+            if (!first.cut || onlyTagMissing(first.text, source)) return first;
+            onStep({ step: 'longer', index, total: parts.length, passes: job.review ? 2 : 1 });
+            const second = parseReply(await request(messages, { longer: true }).catch(error => {
+                // Some models refuse a longer allowance; halving the passage still works for them.
+                if (error.request) return first.text ? '<translation>' : '';
+                throw error;
+            }));
+            if (!second.cut || onlyTagMissing(second.text, source)) return second;
+            throw Object.assign(new Error(first.text || second.text ? CUT : '모델이 빈 답을 보냈어요. 모델이 거절했거나 생각하는 데 길이를 다 쓴 것 같아요.'), { cut: true });
+        };
+        let cut = null;
         for (let attempt = 0; attempt < 2; attempt++) {
             let reply;
             try {
-                reply = parseReply(await request(buildTranslation({ ...part, correction: failure?.why })));
+                reply = await ask(buildTranslation({ ...part, correction: failure?.why }));
             } catch (error) {
                 // A failed retry must not throw away a usable first attempt.
                 if (best && error.name !== 'AbortError') break;
-                if (error.fatal || error.name === 'AbortError' || error.request || attempt) throw error;
+                if (error.cut) {
+                    cut = error;
+                    break;
+                }
+                if (error.name === 'AbortError' || error.request || attempt) throw error;
                 failure = { why: 'the reply was empty or malformed' };
                 continue;
             }
-            failure = problem(reply.text, source, pieces, target, banned, words);
+            failure = problem(reply.text, source, pieces, rules);
             if (!failure) { best = reply; break; }
             if (!failure.hard && (!best || slips(reply.text) <= slips(best.text))) best = reply;
+        }
+        if (cut && !best) {
+            const halves = splitText(raw, Math.ceil(raw.length * .6));
+            if (halved >= 6 || halves.length < 2) throw cut;
+            halved++;
+            parts.splice(index, 1, ...halves);
+            index--;
+            continue;
         }
         if (!best) throw new Error(failure?.message ?? '번역하지 못했어요.');
 
         if (job.review) {
-            onStep({ step: 'review', index, total: parts.length });
+            onStep({ step: 'review', index, total: parts.length, passes: 2 });
             try {
-                const reviewed = parseReply(await request(buildReview(part, best.text))).text;
+                const { text: reviewed, cut: short } = parseReply(await request(buildReview(part, best.text)));
                 const ratio = reviewed.length / Math.max(1, best.text.length);
                 // Verified edit: anything suspicious rolls back to the first draft.
-                const wrong = problem(reviewed, source, pieces, target, banned, words);
-                if ((!wrong || wrong.slips <= slips(best.text)) && ratio > 0.6 && ratio < 1.6
+                const wrong = problem(reviewed, source, pieces, rules);
+                if (!(short && !onlyTagMissing(reviewed, source)) && (!wrong || wrong.slips <= slips(best.text)) && ratio > 0.6 && ratio < 1.6
                     && markerNumbers(best.text).every(number => markerNumbers(reviewed).includes(number))) best.text = reviewed;
             } catch (error) {
                 if (error.name === 'AbortError') throw error;
@@ -136,11 +208,12 @@ export async function translate(job, request, onStep = () => {}) {
         }
         for (const word of missedWords(withoutSeals(best.text), words)) missed.add(word);
         notes.push(...best.notes);
+        scene = [...scene.filter(old => !best.scene.some(item => item.pair.toLowerCase() === old.pair.toLowerCase())), ...best.scene];
         const linked = cleanMarkers(best.text, job.footnotes ? best.footnotes : []);
         const shift = footnotes.length;
         footnotes.push(...linked.footnotes);
         done.push(lead + shiftMarkers(linked.text, shift) + tail);
     }
     const joined = done.join('');
-    return { text: unseal(joined, pieces), notes, footnotes, leftover: findBanned(withoutSeals(joined), banned), missed: [...missed], nothing: false };
+    return { text: unseal(joined, pieces), notes, footnotes, scene, leftover: findBanned(withoutSeals(joined), banned), missed: [...missed], nothing: false };
 }

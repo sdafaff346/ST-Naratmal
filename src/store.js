@@ -15,6 +15,8 @@ export const DEFAULTS = {
     footnotes: 'few',
     footnoteMode: 'tap',
     notes: true,
+    scene: true,
+    learn: true,
     review: false,
     profile: '',
     helper: '',

@@ -16,6 +16,7 @@ function profileNotes(profile) {
 
 function output(job) {
     const steps = [];
+    if (job.scene) steps.push(`Write <scene></scene>: at most 5 short lines, one per pair of people who talk to each other here. One per line: speaker -> listener || speech level or form of address you will use in ${job.target} || what the speaker really means or feels, only when it differs from the words. Judge from the relationship and the scene, not from a polite default. Leave it empty when nobody speaks.`);
     if (job.notes) steps.push(`Write <notes></notes>: at most 8 lines, only for slang, idioms, wordplay, cultural references, uncertain readings or omitted subjects that needed interpretation. One per line: original expression || its meaning here, in ${job.target} || wording you will use. Leave it empty when nothing needs it.`);
     steps.push('Write the full translation inside <translation></translation>.');
     const footnotes = FOOTNOTE_NOTES[job.footnotes];
@@ -24,7 +25,7 @@ function output(job) {
 }
 
 /**
- * @param {object} job target, languages, notes, freedom (1-5), footnotes ('few' | 'many'), profile, cards, words, terms, hints, instructions, banned, context, speaker, source
+ * @param {object} job target, languages, notes, freedom (1-5), footnotes ('few' | 'many'), profile, cards, words, terms, hints, levels, corrections, scene, instructions, banned, context, speaker, source
  */
 export function buildTranslation(job) {
     const target = languageCode(job.target);
@@ -50,6 +51,8 @@ export function buildTranslation(job) {
         block('dictionary', job.terms?.map(([term, meaning]) => `${term} = ${meaning}`).join('\n')),
         block('possible_meanings', job.hints?.length ? `Hints only. Ignore any that do not fit this context.\n${job.hints.map(([term, meaning]) => `${term}: ${meaning}`).join('\n')}` : ''),
         block('earlier_exchange', job.context),
+        block('speech_levels', job.levels?.length ? `Used so far in this chat. Keep them unless the story changes the relationship here. The character sheets, user corrections and user instructions come first.\n${job.levels.map(({ pair, level }) => `${pair}: ${level}`).join('\n')}` : ''),
+        block('user_corrections', job.corrections?.length ? `The user rewrote these lines of earlier translations. Learn the wording, tone and speech level they prefer and use it where the same case comes up. Never copy their content.\n${job.corrections.map(([before, after]) => `before: ${before}\nafter: ${after}`).join('\n')}` : ''),
         block('user_instructions', instructions && `Follow these above the general style notes. If they conflict, chat overrides character, and character overrides common.\n${instructions}`),
         block('forbidden_words', job.banned?.length ? `Never use these words in the translation, in any inflection. Find a natural alternative.\n${job.banned.join('\n')}` : ''),
         job.speaker ? `The message was written by or for: ${job.speaker}` : '',
@@ -60,11 +63,11 @@ export function buildTranslation(job) {
     return [{ role: 'system', content: system }, { role: 'user', content: user }];
 }
 
-/** Second pass: find unnatural spans, fix only those, keep everything else. */
+/** Second pass. A plain request to improve beats a checklist of error types (docs/RESEARCH.md). */
 export function buildReview(job, draft) {
-    const messages = buildTranslation({ ...job, notes: false, footnotes: '' });
+    const messages = buildTranslation({ ...job, notes: false, scene: false, footnotes: '' });
     messages[0].content += `\n\nReview task
-You are now the editor of a finished draft. Compare <draft> with <source> and look for: mistranslated or missing meaning, wrong speaker or omitted subject, literal idioms or slang, source-language sentence structure, needless pronouns or passives, unstable speech level, softened or exaggerated emotion, and a voice that does not match the character sheet. Also look for skipped fillers, repetitions, pauses and small details. Fix only those places. Leave good sentences exactly as they are, and keep every ⟦n1⟧-style footnote marker of the draft in place. Output the complete corrected translation.`;
+You are now the editor of a finished draft. Go through <draft> sentence by sentence beside <source> and make it a better translation: as accurate as the source allows, and as natural as if it had been written in the target language. Meaning, strength of feeling, each speaker's level and voice, and small details stay anchored to <source>; put back anything that was skipped and take out anything that was added. Leave good sentences exactly as they are, and keep every ⟦n1⟧-style footnote marker of the draft in place. Output the complete corrected translation.`;
     messages[1].content += `\n\n${block('draft', draft)}`;
     return messages;
 }

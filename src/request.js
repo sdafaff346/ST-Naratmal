@@ -33,12 +33,26 @@ function explain(error) {
     return Object.assign(new Error(known ? `${known} (${detail.slice(0, 300)})` : detail.slice(0, 300)), { request: true });
 }
 
-async function send(messages, profile, signal) {
+/** Room for a model that thinks before it answers: its thoughts use up the same allowance. */
+const LONG = 32768;
+/** Connections whose answers were cut off once get the longer allowance until the page is reloaded. */
+const needsLong = new Set();
+
+/** The user's own stop strings are meant for the chat; inside a translation they would end the answer early. */
+function hasStopStrings() {
+    try {
+        return JSON.parse(ctx().powerUserSettings?.custom_stopping_strings || '[]').length > 0;
+    } catch {
+        return false;
+    }
+}
+
+async function send(messages, profile, signal, longer) {
     const context = ctx();
-    const { maxTokens } = settings();
+    const maxTokens = longer ? Math.min(65536, Math.max(LONG, settings().maxTokens * 2)) : settings().maxTokens;
     if (profile) {
         if (!profiles().some(item => item.id === profile)) throw new Error('고른 커넥션 프로필이 없어졌어요. 나랏말 설정에서 다시 골라 주세요.');
-        const result = await context.ConnectionManagerRequestService.sendRequest(profile, messages, maxTokens, { stream: false, signal, extractData: true, includePreset: true });
+        const result = await context.ConnectionManagerRequestService.sendRequest(profile, messages, maxTokens, { stream: false, signal, extractData: true, includePreset: true }, longer && hasStopStrings() ? { stop: ['⟦end⟧'] } : {});
         return typeof result === 'string' ? result : result?.content ?? '';
     }
     if (context.generateRawData && context.extractMessageFromData) {
@@ -47,8 +61,11 @@ async function send(messages, profile, signal) {
     return context.generateRaw({ prompt: messages, responseLength: maxTokens, trimNames: false });
 }
 
-/** One model call with timeout and cancel. The current-connection path cannot be cut off, so its late answer is ignored. */
-export async function request(messages, signal, profile = settings().profile) {
+/**
+ * One model call with timeout and cancel. The current-connection path cannot be cut off, so its late answer is ignored.
+ * @param {{longer?: boolean}} options longer: the answer before this one was cut off
+ */
+export async function request(messages, signal, profile = settings().profile, { longer = false } = {}) {
     if (signal?.aborted) throw abortError();
     const controller = new AbortController();
     const seconds = settings().timeout;
@@ -66,7 +83,9 @@ export async function request(messages, signal, profile = settings().profile) {
         signal?.addEventListener('abort', onAbort, { once: true });
     });
     try {
-        return await Promise.race([send(messages, profile, controller.signal).catch(error => { throw explain(error); }), stop]);
+        const reply = await Promise.race([send(messages, profile, controller.signal, longer || needsLong.has(profile)).catch(error => { throw explain(error); }), stop]);
+        if (longer) needsLong.add(profile);
+        return reply;
     } finally {
         clearTimeout(timer);
         signal?.removeEventListener('abort', onAbort);

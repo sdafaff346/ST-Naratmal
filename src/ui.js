@@ -3,7 +3,7 @@ import { LANGUAGES, languageLabel } from './language.js';
 import { paint, watchTheme } from './theme.js';
 import { refreshInputButton } from './input.js';
 import { adoptForeign, applyRecords, clearForeign, countForeign, countRecords, makeRecords, matchRecords, readRecords, wipeRecords } from './records.js';
-import { bulkRunning, ownTurns, recordOf, restore, saveEdit, showAll, stopBulk, translateAll, translateMessage, untranslated } from './messages.js';
+import { bulkRunning, forgetLevels, ownTurns, recordOf, restore, saveEdit, showAll, stopBulk, translateAll, translateMessage, untranslated } from './messages.js';
 import { CARD_FIELDS, newCard, sameCard, useCharMacro, withNames } from './cards.js';
 import { newWord, sameWord } from './words.js';
 import { analyse, analyseUser, findWords } from './analysis.js';
@@ -228,9 +228,11 @@ function morePage() {
     return `${choice('theme', '화면 색', { auto: '실리태번 테마에 맞추기', light: '밝게', dark: '어둡게' }, '테마에 맞추면 배경을 보고 잘 읽히는 글자색을 골라요.')}
 <div class="nrt-pair nrt-next">${field('AI에게 보낼 언어 (기본)', languagePick('data-set="model"', settings().model).replace('nrt-value', 'text_pole'), '채팅마다 따로 고르려면 번역 탭에서 정해요.')}${field('내가 읽을 언어 (기본)', languagePick('data-set="target"', settings().target).replace('nrt-value', 'text_pole'), '원문 언어는 알아서 알아봐요.')}</div>
 ${check('notes', '속뜻 풀이 남기기', '슬랭과 관용구를 먼저 풀이하고 옮겨요. 비교 화면에서 볼 수 있어요.')}
+${check('scene', '말높이 이어 가기', '누가 누구에게 존댓말이나 반말을 쓰는지 먼저 적고 옮겨요. 다음 답변에서도 그대로 이어 가요.')}
+${check('learn', '내가 고친 번역에서 배우기', '비교 화면에서 고친 문장을 이 채팅의 다음 번역에 참고해요.')}
 ${check('review', '한 번 더 다듬기', '번역투와 빠진 곳을 다시 살펴요. 시간과 비용이 약 두 배예요.')}
 ${field('함께 읽을 앞 대화 수', number('contextCount', 0, 10), '많을수록 문맥을 잘 알지만 비용이 늘어요.')}
-<div class="nrt-pair">${field('응답 길이 (토큰)', number('maxTokens', 512, 65536), '답이 끊기면 늘려 주세요.')}${field('기다리는 시간 (초)', number('timeout', 20, 900))}</div>
+<div class="nrt-pair">${field('응답 길이 (토큰)', number('maxTokens', 512, 65536), '모델이 생각하는 길이도 여기서 빠져요. 끊기면 알아서 늘려 다시 받아요.')}${field('기다리는 시간 (초)', number('timeout', 20, 900))}</div>
 ${field('건드리지 않을 태그', `<input class="text_pole" data-set="skipTags" value="${escape(settings().skipTags)}" placeholder="예: status, memo">`, '이 태그 안의 글은 번역하지 않아요. 쉼표로 나눠요.')}
 ${check('mascot', '망아지 보이기')}${check('motion', '망아지 움직이기')}
 ${recordsSection()}
@@ -458,6 +460,8 @@ export async function openCompare(message) {
 <div class="nrt-field"><span>${outgoing ? 'AI에게 보낸 글' : '원문'}</span><div class="nrt-source" tabindex="0">${escape(message.mes)}</div></div>
 ${field(outgoing ? '내가 쓴 글' : '번역 (고칠 수 있어요)', `<textarea class="text_pole nrt-edit"${outgoing ? ' readonly' : ''}>${escape(record.text)}</textarea>`, record.footnotes?.length ? '⟦n1⟧ 같은 표시는 역주 자리예요. 지우면 그 역주도 숨겨져요.' : '')}</div>
 ${list('속뜻 풀이', record.notes?.map(note => `<b>${escape(note.source)}</b>: ${escape(note.meaning)}${note.used ? ` → ${escape(note.used)}` : ''}`))}
+${list('말높이', record.scene?.map(item => `<b>${escape(item.pair)}</b>: ${escape(item.level)}${item.sense ? ` (${escape(item.sense)})` : ''}`))}
+${record.scene?.length ? '<div class="nrt-row nrt-levels"><button type="button" class="nrt-button">이 채팅의 말높이 기억 지우기</button></div>' : ''}
 ${list('역주', record.footnotes?.map((note, index) => `${index + 1}. ${escape(note)}`))}
 ${record.past?.length ? `<section><h4>이전 번역</h4>${record.past.map((item, index) => `<details class="nrt-draft"><summary>${escape(stripMarkers(item.text).replace(/\s+/g, ' ').replace(/^(.{40}).+/, '$1…'))}${item.manual ? '<i>직접 고침</i>' : ''}</summary><p class="nrt-pre">${escape(stripMarkers(item.text))}</p><button type="button" class="nrt-button" data-past="${index}">이 번역으로 되돌리기</button></details>`).join('')}</section>` : ''}
 ${outgoing ? '' : `<div class="nrt-row nrt-retry"><select class="text_pole" aria-label="번역 방식">${options(Object.fromEntries(Object.entries(FREEDOM).map(([key, [label]]) => [key, label])), String(record.freedom ?? settings().freedom))}</select><button type="button" class="nrt-button">이 방식으로 다시 번역</button></div>`}`);
@@ -467,13 +471,18 @@ ${outgoing ? '' : `<div class="nrt-row nrt-retry"><select class="text_pole" aria
         await box.completeCancelled();
         translateMessage(message, { force: true, freedom });
     });
+    element.querySelector('.nrt-levels button')?.addEventListener('click', async ({ target }) => {
+        target.disabled = true;
+        await forgetLevels();
+        target.textContent = '지웠어요. 다음 번역부터 새로 정해요';
+    });
     for (const control of element.querySelectorAll('[data-past]')) control.addEventListener('click', async () => {
         await box.completeCancelled();
         await restore(message, Number(control.dataset.past));
     });
     const saved = await box.show();
     const text = element.querySelector('.nrt-edit').value;
-    if (saved && !outgoing && text !== record.text) {
+    if (saved && !outgoing && text !== record.text.replace(/\r\n?/g, '\n')) {
         if (!text.trim()) toastr.warning('빈 번역은 저장하지 않았어요.', '나랏말');
         else await saveEdit(message, text);
     }

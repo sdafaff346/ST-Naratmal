@@ -94,5 +94,5 @@ export function looksUntranslated(output, target) {
     if (target === 'ko') return c.hangul / c.letters < 0.25;
     if (target === 'ja') return c.kana / c.letters < 0.1;
     if (target === 'zh') return c.han / c.letters < 0.25;
-    return c.hangul / c.letters > 0.5;
+    return (target === 'en' ? c.letters - c.latin : c.hangul) / c.letters > 0.5;
 }

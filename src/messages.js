@@ -3,6 +3,7 @@ import { request } from './request.js';
 import { translate } from './engine.js';
 import { renderFootnotes, stripMarkers } from './footnotes.js';
 import { mergeCards, pickCards } from './cards.js';
+import { corrections, mergeLevels } from './memory.js';
 import { mergeWords } from './words.js';
 import { parseBanned } from './banned.js';
 import { isAlready, languageCode } from './language.js';
@@ -104,7 +105,7 @@ function earlier(message, count) {
 }
 
 export const KEEP = 3;
-const version = ({ text, footnotes, notes, freedom, manual }) => ({ text, footnotes, notes, freedom, manual });
+const version = ({ text, footnotes, notes, scene, freedom, manual }) => ({ text, footnotes, notes, scene, freedom, manual });
 
 /** Earlier translations of the same text, newest first. */
 export function pastOf(record, next) {
@@ -112,10 +113,28 @@ export function pastOf(record, next) {
     return [...(record.text === next ? [] : [version(record)]), ...(record.past ?? []).filter(item => item.text !== next)].slice(0, KEEP);
 }
 
+/** Translations of the AI's messages, newest first. */
+const incoming = messages => messages.map(recordOf).filter(record => record?.direction === 'in').reverse();
+
+/** Speech levels the chat has settled on before this message. */
+export function levelsBefore(message) {
+    const { chat } = ctx();
+    const at = chat.indexOf(message);
+    return mergeLevels(...incoming(chat.slice(0, at < 0 ? chat.length : at)).slice(0, 30).map(record => record.scene ?? []).reverse());
+}
+
+export async function forgetLevels() {
+    for (const record of incoming(ctx().chat)) delete record.scene;
+    for (const message of ctx().chat) if (recordOf(message)) syncSwipe(message);
+    await ctx().saveChat();
+}
+
 function makeJob(message, source, target, outgoing, freedom) {
     const options = settings();
     const scopes = resolveScopes(message);
     const context = earlier(message, options.contextCount);
+    // English has no speech levels to keep apart.
+    const scene = options.scene && !outgoing && languageCode(target) !== 'en';
     const cards = pickCards(mergeCards(scopes.characterCards, scopes.chatCards), { source, context, speaker: message.name, single: scopes.bot.type === 'single' });
     return {
         source,
@@ -127,6 +146,9 @@ function makeJob(message, source, target, outgoing, freedom) {
         freedom: freedom ?? options.freedom,
         footnotes: outgoing || options.footnotes === 'off' || options.footnoteMode === 'off' ? '' : options.footnotes,
         notes: options.notes && !outgoing,
+        scene,
+        levels: scene ? levelsBefore(message) : [],
+        corrections: options.learn && !outgoing ? corrections(incoming(ctx().chat)) : [],
         review: options.review && !outgoing,
         skipTags: options.skipTags.split(','),
         instructions: outgoing ? scopes.outInstructions : scopes.instructions,
@@ -156,7 +178,7 @@ export async function translateMessage(message, { force = false, freedom, quiet 
     const start = { chat: ctx().getCurrentChatId(), swipe: message.swipe_id, mes: message.mes };
     const status = showStatus(message, () => mine.controller.abort());
     try {
-        const result = await translate(makeJob(message, source, target, outgoing, freedom), messages => request(messages, mine.controller.signal), step => status.step(step));
+        const result = await translate(makeJob(message, source, target, outgoing, freedom), (messages, options) => request(messages, mine.controller.signal, undefined, options), step => status.step(step));
         // A newer request for the same message owns the result now.
         if (jobs.get(message) !== mine) return 'skipped';
         if (result.nothing) {
@@ -164,17 +186,20 @@ export async function translateMessage(message, { force = false, freedom, quiet 
             if (!quiet) toastr.info('코드나 그림만 있어서 번역할 글이 없어요.', '나랏말');
             return 'skipped';
         }
-        if (ctx().getCurrentChatId() !== start.chat || !ctx().chat.includes(message)) return 'skipped';
+        if (ctx().getCurrentChatId() !== start.chat || !ctx().chat.includes(message) || (outgoing && message.mes !== start.mes)) {
+            status.close();
+            return 'skipped';
+        }
 
         if (outgoing) {
-            if (message.mes !== start.mes) return 'skipped';
             message.mes = stripMarkers(result.text);
             if (message.swipes) message.swipes[message.swipe_id ?? 0] = message.mes;
             message.extra[KEY] = { ...old, hash: hash(message.mes) };
         } else {
-            const record = { direction: 'in', hash: hash(start.mes), text: result.text, footnotes: result.footnotes, notes: result.notes, leftover: result.leftover, freedom: freedom ?? settings().freedom, view: 'translated' };
+            const record = { direction: 'in', hash: hash(start.mes), text: result.text, footnotes: result.footnotes, notes: result.notes, scene: result.scene, leftover: result.leftover, freedom: freedom ?? settings().freedom, view: 'translated' };
             if (message.mes !== start.mes || message.swipe_id !== start.swipe) {
                 // Swiped away while waiting: keep the result with the swipe it belongs to.
+                status.close();
                 const info = message.swipe_info?.[start.swipe];
                 if (info && message.swipes?.[start.swipe] === start.mes) {
                     const before = info.extra?.[KEY];
@@ -215,7 +240,7 @@ export async function translateOwn(message, { quiet = false } = {}) {
     const chat = ctx().getCurrentChatId();
     const status = showStatus(message, () => mine.controller.abort());
     try {
-        const result = await translate(makeJob(message, source, languages().model, true), messages => request(messages, mine.controller.signal), step => status.step(step));
+        const result = await translate(makeJob(message, source, languages().model, true), (messages, options) => request(messages, mine.controller.signal, undefined, options), step => status.step(step));
         if (jobs.get(message) !== mine) return 'skipped';
         if (result.nothing || ctx().getCurrentChatId() !== chat || message.mes !== source) {
             status.close();
@@ -246,7 +271,7 @@ export async function translateOwn(message, { quiet = false } = {}) {
 
 /** Translates text the user wrote, with the voice notes, word book and earlier exchange of this chat. */
 export async function translateText(message, source, signal) {
-    const result = await translate(makeJob(message, source, languages().model, true), messages => request(messages, signal));
+    const result = await translate(makeJob(message, source, languages().model, true), (messages, options) => request(messages, signal, undefined, options));
     if (result.missed.length) toastr.info(`사전과 다르게 옮긴 낱말이 있어요: ${result.missed.join(', ')}`, '나랏말', { escapeHtml: true });
     return result;
 }
@@ -294,6 +319,8 @@ export async function saveEdit(message, text) {
     record.past = pastOf(record, text);
     record.text = text;
     record.manual = true;
+    // The user may have changed who speaks how; the rewritten lines say it better.
+    delete record.scene;
     record.leftover = [];
     record.view = 'translated';
     show(message);

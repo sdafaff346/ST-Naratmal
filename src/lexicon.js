@@ -23,18 +23,29 @@ const JA = {
     'やばい': 'awful or amazing, by context', 'ヤバい': 'awful or amazing, by context', '微妙': 'doubtful, not great', 'ウケる': 'that\'s funny', 'エモい': 'moving, nostalgic', '推し': 'one\'s favourite idol or character', '尊い': 'fan slang: too precious', '草': 'lol when used alone online', 'ワンチャン': 'maybe, with a bit of luck',
     'リア充': 'someone with a full social and love life', '陰キャ': 'gloomy introvert (slang)', '陽キャ': 'outgoing popular type (slang)', 'ツンデレ': 'cold outside, sweet inside', '中二病': 'adolescent delusions of grandeur', '空気を読': 'read the room', '空気読め': 'read the room',
     'よろしくお願いします': 'by situation: nice to meet you, please, thanks in advance', 'お疲れ様': 'greeting for shared work', 'しょうがない': 'it can\'t be helped', '仕方ない': 'it can\'t be helped', '猫をかぶ': 'pretend to be well behaved', '腹が立': 'get angry', '顔が広い': 'know many people', '口が堅い': 'keep secrets', '気が置けない': 'close, needing no reserve', '高嶺の花': 'someone out of reach', '猫の手も借りたい': 'extremely busy', '月が綺麗ですね': 'can be an indirect confession of love', '愛人': 'illicit lover', '告白': 'confession of love', '別に': 'not really, dismissive when alone', '勘弁': 'spare me, give me a break', 'ガチ': 'seriously', 'マジ': 'seriously', 'ドン引き': 'be totally put off', 'うざい': 'annoying', '黒歴史': 'embarrassing past', '脈あり': 'signs of romantic interest', '脈なし': 'no romantic interest',
+    'あかん': 'Kansai: no good, must not', 'ほんま': 'Kansai: really', 'めっちゃ': 'very (casual)', 'しんどい': 'exhausting, hard to bear', 'なんでやねん': 'Kansai comeback: why on earth', '好きやねん': 'Kansai: I love you', 'おもろ': 'Kansai: funny', 'いけず': 'Kansai: mean, teasing', 'それな': 'exactly, so true (slang)', 'メンヘラ': 'emotionally unstable, clingy (slang)', '沼': 'an obsession one sinks into, in fan talk', '結構です': 'often a polite refusal', '考えておきます': 'often a polite refusal', '好きにしろ': 'do what you like, often resigned or angry',
+};
+const KO = {
+    '눈치 없': 'tactless, cannot read the room', '눈치 보': 'watch someone\'s mood nervously', '눈치챘': 'noticed, caught on', '오지랖': 'nosiness, meddling', '내로남불': 'double standard: fine when I do it', '갑질': 'abuse of power over someone weaker', '꼰대': 'preachy, condescending older person', '썸': 'the stage of flirting before dating', '밀당': 'playing hard to get, push and pull', '심쿵': 'heart skipping a beat',
+    '설레': 'heart flutters with excitement', '콩깍지': 'love-blind', '현타': 'sudden cold return to reality', '멘붕': 'mental breakdown, freaking out', '킹받': 'infuriating, half-joking', '빡치': 'be pissed off (vulgar)', '꿀잼': 'super fun', '노잼': 'boring', '존맛': 'insanely tasty (vulgar)', '대박': 'wow, amazing, or no way',
+    '헐': 'whoa, no way', '찐친': 'real close friend', '갓생': 'a super-disciplined, productive life', '억까': 'hating or blaming for no good reason', '뇌절': 'overdoing a joke until it is annoying', '팩폭': 'brutal truth', '손절': 'cut someone off', '읽씹': 'leave on read', '안읽씹': 'leave unread on purpose', '잠수 타': 'disappear, ghost',
+    '어그로': 'attention-seeking provocation', '금수저': 'born rich', '흙수저': 'born poor', '갑분싸': 'the mood suddenly died', '츤데레': 'cold outside, warm inside', '답정너': 'someone who wants only the answer they already decided', '존버': 'hang on stubbornly (vulgar)', '인싸': 'popular, sociable person', '아싸': 'outsider, loner, when said of a person', '라면 먹고 갈래': 'can be an invitation to stay the night',
+    '국수 먹': 'can mean attending a wedding', '김칫국': 'counting chickens before they hatch', '바람맞': 'be stood up', '바람피': 'cheat on a partner', '한턱': 'treat everyone to a meal', '발이 넓': 'know many people', '손이 크': 'be generous with amounts', '입이 무거': 'can keep a secret', '입이 가벼': 'cannot keep a secret', '간이 크': 'be daring',
+    '눈이 높': 'have high standards', '콧대': 'pride, haughtiness', '뒤통수': 'betrayal, when hit from behind figuratively', '발등에 불': 'be in urgent trouble', '애가 타': 'be sick with worry', '속이 터': 'be frustrated to bursting', '정이 들': 'grow attached', '정떨어': 'lose all affection', '미운 정': 'fondness born of quarrels', '수고하': 'by situation: thanks, bye, keep it up',
+    '고생했': 'you worked hard, thank you', '밥 한번 먹': 'often just a friendly goodbye', '시원하': 'refreshing; of hot soup or a massage: deeply satisfying', '답답': 'frustrating, stifling', '어이없': 'dumbfounded by absurdity', '억울': 'feel wronged', '서운': 'hurt by someone close', '애교': 'cute, coaxing charm', '삐졌': 'be sulking', '우리 집': 'my home',
+    '우리 엄마': 'my mom', '우리 남편': 'my husband',
 };
 const ZH = {
     'yyds': 'the greatest ever', 'xswl': 'laughing to death', 'awsl': 'dying of cuteness', 'u1s1': 'to be fair', 'nsdd': 'you are right', '520': 'I love you (sound pun) when used as a message', '666': 'awesome, skilled', '233': 'laughter', '绝绝子': 'amazing or terrible, exaggerated', '破防': 'emotionally broken through', '内卷': 'exhausting pointless competition', '躺平': 'opting out of the rat race', '摆烂': 'letting things go to ruin on purpose',
     '社死': 'dying of public embarrassment', '凡尔赛': 'humblebrag', '绿茶': 'fake-innocent manipulative person, when said of people', '白莲花': 'fake saintly person', '渣男': 'man who toys with women', '舔狗': 'someone who grovels to a crush', '海王': 'a player dating many at once', '吃瓜': 'watch the drama as a bystander', '打脸': 'be proved wrong publicly', '吃醋': 'be jealous', '戴绿帽': 'be cheated on', '呵呵': 'cold or sarcastic laugh online', '牛逼': 'badass (vulgar)', '卧槽': 'strong vulgar exclamation', '沙雕': 'silly, goofy', '种草': 'make someone want a product', '佛系': 'indifferent, unbothered', '双标': 'double standards', '翻车': 'fail badly', '上头': 'be hooked, carried away', '撩': 'flirt with',
-    '半斤八两': 'both equally bad', '画蛇添足': 'spoil by adding too much', '对牛弹琴': 'talk to deaf ears', '守株待兔': 'wait idly for luck', '自相矛盾': 'contradict oneself', '七上八下': 'be anxious', '乱七八糟': 'a complete mess', '马马虎虎': 'so-so, careless', '走火入魔': 'cultivation gone wrong; obsessed', '爱人': 'spouse', '小三': 'the other woman or man', '东西': 'thing; an insult when said of a person',
+    '半斤八两': 'both equally bad', '画蛇添足': 'spoil by adding too much', '对牛弹琴': 'talk to deaf ears', '守株待兔': 'wait idly for luck', '自相矛盾': 'contradict oneself', '七上八下': 'be anxious', '乱七八糟': 'a complete mess', '马马虎虎': 'so-so, careless', '走火入魔': 'cultivation gone wrong; obsessed', '爱人': 'spouse', '栓q': 'speechless "thank you", ironic', '芭比q': 'done for, finished (sound pun)', 'emo了': 'feeling down', '显眼包': 'attention-grabbing goofball', '松弛感': 'effortless calm', '嘴硬': 'refuse to admit it', '傲娇': 'cold outside, sweet inside', '拿捏': 'have someone wrapped around one\'s finger', '下头': 'instant turn-off', '集美': 'girl friends (sound pun on 姐妹)', '服了': 'I give up, unbelievable', '随便你': 'do what you like, often annoyed', '讨厌': 'hate; coy "you\'re awful" when flirting', '小三': 'the other woman or man', '东西': 'thing; an insult when said of a person',
 };
 
 const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const LATIN = /^[\w'\- ]+$/;
 
 function occurs(source, term) {
-    if (!LATIN.test(term)) return source.includes(term);
+    if (!LATIN.test(term)) return source.toLowerCase().includes(term.toLowerCase());
     return new RegExp(`(?<![A-Za-z0-9])${escape(term)}(?![A-Za-z0-9])`, 'i').test(source);
 }
 
@@ -55,7 +66,7 @@ export function matchUserTerms(source, texts) {
 
 export function matchHints(source, languages) {
     const text = source.replace(/[’]/g, '\'');
-    const tables = [languages.includes('en') && EN, languages.includes('ja') && JA, languages.includes('zh') && ZH].filter(Boolean);
+    const tables = [languages.includes('en') && EN, languages.includes('ja') && JA, languages.includes('zh') && ZH, languages.includes('ko') && KO].filter(Boolean);
     const found = tables.flatMap(table => Object.entries(table)).filter(([term]) => occurs(text, term));
     return found.filter(([term]) => !found.some(([other]) => other !== term && other.includes(term))).slice(0, 25);
 }
