@@ -48,6 +48,7 @@ let cardScope = 'character';
 let chosen = '';
 let job = null;
 let progress = '';
+let version = '';
 const OWN_NEEDED = 4;
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
@@ -258,8 +259,9 @@ export function refreshPanel() {
     if (!root) return;
     const data = settings();
     data.freedom = Math.min(5, Math.max(1, Math.round(data.freedom) || 3));
+    root.querySelector('.nrt-face-small').innerHTML = data.mascot ? mascot('calm', false) : '';
     root.querySelector('.nrt-content').innerHTML = `
-<div class="nrt-top">${data.mascot ? mascot(data.enabled ? 'calm' : 'idle', data.motion) : ''}${check('enabled', '<b>나랏말</b>', headline())}</div>
+<div class="nrt-top">${data.mascot ? mascot(data.enabled ? 'calm' : 'idle', data.motion) : ''}${check('enabled', `<b>나랏말</b><i class="nrt-version">${version}</i>`, headline())}</div>
 ${warning()}
 ${segments('tab', { base: '번역', text: '지시문', people: '인물', words: '사전', more: '더보기' }, tab)}
 <div class="nrt-page">${PAGES[tab]()}</div>`;
@@ -702,7 +704,7 @@ export function createPanel() {
     root = document.createElement('div');
     root.id = 'naratmal_settings';
     root.className = 'nrt';
-    root.innerHTML = '<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b>나랏말</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content nrt-content"></div></div>';
+    root.innerHTML = '<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b class="nrt-name"><span class="nrt-face-small"></span>나랏말</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content nrt-content"></div></div>';
     holder.append(root);
     watchTheme();
     root.addEventListener('change', onChange);
@@ -713,4 +715,8 @@ export function createPanel() {
     // The panel is drawn from live data each time it opens.
     root.querySelector('.inline-drawer-toggle').addEventListener('click', refreshPanel);
     refreshPanel();
+    fetch(new URL('../manifest.json', import.meta.url), { cache: 'no-cache' }).then(reply => reply.json()).then(manifest => {
+        version = `v${escape(manifest.version)}`;
+        root.querySelector('.nrt-version').textContent = version;
+    }).catch(() => { /* The panel works without its number. */ });
 }
