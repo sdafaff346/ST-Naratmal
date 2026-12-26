@@ -1,0 +1,61 @@
+// Small starter dictionary of expressions that are easily taken literally.
+// Only entries found in the message are sent. Meanings are hints; context decides.
+
+const EN = {
+    'no cap': 'honestly, not lying', 'cap': 'a lie (slang); check context', 'bet': 'okay, deal, "you\'re on" (slang)', 'lowkey': 'kind of, secretly', 'highkey': 'openly, very much',
+    'finna': 'about to', 'deadass': 'completely serious', 'bussin': 'extremely tasty', 'slaps': 'is excellent (music, food)', 'mid': 'mediocre (slang)', 'sus': 'suspicious',
+    'rizz': 'charm in flirting', 'simp': 'someone overly devoted to a crush', 'ghosted': 'cut off contact without a word', 'slay': 'did brilliantly, looks amazing (slang)', 'ate that': 'did it perfectly (slang)',
+    'delulu': 'delusional, half-joking', 'the ick': 'sudden loss of attraction', 'salty': 'bitter, sulky (slang)', 'extra': 'over the top (slang)', 'shook': 'stunned', 'spill the tea': 'share the gossip',
+    'throw shade': 'insult indirectly', 'throwing shade': 'insulting indirectly', 'touch grass': 'get off the internet, get real', 'main character energy': 'acting like the star of the story', 'living rent free': 'constantly on one\'s mind', 'rent-free': 'constantly on one\'s mind',
+    'red flag': 'warning sign in a person', 'glow up': 'dramatic improvement in looks or life', 'hits different': 'feels special', 'it\'s giving': 'it has the vibe of', 'understood the assignment': 'did exactly what was needed',
+    'bless your heart': 'Southern US; often polite contempt or pity', 'fixing to': 'Southern US: about to', 'fixin\' to': 'Southern US: about to', 'might could': 'Southern US: might be able to', 'wicked good': 'New England: really good', 'hella': 'California: very, a lot of',
+    'y\'all': 'you (plural), friendly Southern or AAE tone', 'jawn': 'Philadelphia: thing, any noun', 'buggin\'': 'acting crazy', 'trippin\'': 'overreacting, being unreasonable', 'my bad': 'sorry, my mistake', 'for real for real': 'truly, seriously',
+    'plead the fifth': 'refuse to answer (US Fifth Amendment)', 'monday morning quarterback': 'someone who criticises with hindsight', 'hail mary': 'desperate last attempt (football)', 'drop the ball': 'fail at a responsibility', 'dropped the ball': 'failed at a responsibility', 'ballpark figure': 'rough estimate',
+    'out of left field': 'completely unexpected', 'touch base': 'check in briefly', 'full court press': 'all-out effort', 'slam dunk': 'sure success', 'three strikes': 'last chance used up', 'on deck': 'next in line',
+    'drink the kool-aid': 'believe blindly', 'drank the kool-aid': 'believed blindly', 'jump the shark': 'pass its peak and get silly', 'jumped the shark': 'passed its peak and got silly', 'go postal': 'fly into a violent rage', 'not my first rodeo': 'I have experience with this',
+    'break a leg': 'good luck', 'spill the beans': 'reveal a secret', 'bite the bullet': 'endure something unpleasant', 'under the weather': 'slightly ill', 'pull my leg': 'tease, joke with me', 'pulling my leg': 'teasing me', 'beat around the bush': 'avoid the point',
+    'cold feet': 'loss of nerve', 'butt dial': 'call by accident', 'third wheel': 'unwanted extra person with a couple', 'friend zone': 'being seen only as a friend', 'wingman': 'friend who helps with flirting', 'netflix and chill': 'invitation to have sex',
+    'senior year': 'final school year (US)', 'homecoming': 'US autumn school event with game and dance', 'valedictorian': 'top graduating student (US)', 'greek life': 'fraternities and sororities', 'spring break': 'US student holiday week in March or April',
+    'goat': 'greatest of all time when written G.O.A.T. or said as praise', 'smh': 'shaking my head', 'iykyk': 'if you know, you know', 'tbh': 'to be honest', 'ngl': 'not gonna lie', 'istg': 'I swear to God', 'imo': 'in my opinion', 'fr': 'for real',
+    'read the room': 'notice the mood', 'big yikes': 'very embarrassing', 'say less': 'got it, no need to explain', 'you do you': 'do as you like', 'i can\'t even': 'speechless with emotion', 'down bad': 'hopelessly infatuated', 'catch these hands': 'threat to fight', 'square up': 'get ready to fight',
+};
+const JA = {
+    'やばい': 'awful or amazing, by context', 'ヤバい': 'awful or amazing, by context', '微妙': 'doubtful, not great', 'ウケる': 'that\'s funny', 'エモい': 'moving, nostalgic', '推し': 'one\'s favourite idol or character', '尊い': 'fan slang: too precious', '草': 'lol when used alone online', 'ワンチャン': 'maybe, with a bit of luck',
+    'リア充': 'someone with a full social and love life', '陰キャ': 'gloomy introvert (slang)', '陽キャ': 'outgoing popular type (slang)', 'ツンデレ': 'cold outside, sweet inside', '中二病': 'adolescent delusions of grandeur', '空気を読': 'read the room', '空気読め': 'read the room',
+    'よろしくお願いします': 'by situation: nice to meet you, please, thanks in advance', 'お疲れ様': 'greeting for shared work', 'しょうがない': 'it can\'t be helped', '仕方ない': 'it can\'t be helped', '猫をかぶ': 'pretend to be well behaved', '腹が立': 'get angry', '顔が広い': 'know many people', '口が堅い': 'keep secrets', '気が置けない': 'close, needing no reserve', '高嶺の花': 'someone out of reach', '猫の手も借りたい': 'extremely busy', '月が綺麗ですね': 'can be an indirect confession of love', '愛人': 'illicit lover', '告白': 'confession of love', '別に': 'not really, dismissive when alone', '勘弁': 'spare me, give me a break', 'ガチ': 'seriously', 'マジ': 'seriously', 'ドン引き': 'be totally put off', 'うざい': 'annoying', '黒歴史': 'embarrassing past', '脈あり': 'signs of romantic interest', '脈なし': 'no romantic interest',
+};
+const ZH = {
+    'yyds': 'the greatest ever', 'xswl': 'laughing to death', 'awsl': 'dying of cuteness', 'u1s1': 'to be fair', 'nsdd': 'you are right', '520': 'I love you (sound pun) when used as a message', '666': 'awesome, skilled', '233': 'laughter', '绝绝子': 'amazing or terrible, exaggerated', '破防': 'emotionally broken through', '内卷': 'exhausting pointless competition', '躺平': 'opting out of the rat race', '摆烂': 'letting things go to ruin on purpose',
+    '社死': 'dying of public embarrassment', '凡尔赛': 'humblebrag', '绿茶': 'fake-innocent manipulative person, when said of people', '白莲花': 'fake saintly person', '渣男': 'man who toys with women', '舔狗': 'someone who grovels to a crush', '海王': 'a player dating many at once', '吃瓜': 'watch the drama as a bystander', '打脸': 'be proved wrong publicly', '吃醋': 'be jealous', '戴绿帽': 'be cheated on', '呵呵': 'cold or sarcastic laugh online', '牛逼': 'badass (vulgar)', '卧槽': 'strong vulgar exclamation', '沙雕': 'silly, goofy', '种草': 'make someone want a product', '佛系': 'indifferent, unbothered', '双标': 'double standards', '翻车': 'fail badly', '上头': 'be hooked, carried away', '撩': 'flirt with',
+    '半斤八两': 'both equally bad', '画蛇添足': 'spoil by adding too much', '对牛弹琴': 'talk to deaf ears', '守株待兔': 'wait idly for luck', '自相矛盾': 'contradict oneself', '七上八下': 'be anxious', '乱七八糟': 'a complete mess', '马马虎虎': 'so-so, careless', '走火入魔': 'cultivation gone wrong; obsessed', '爱人': 'spouse', '小三': 'the other woman or man', '东西': 'thing; an insult when said of a person',
+};
+
+const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const LATIN = /^[\w'\- ]+$/;
+
+function occurs(source, term) {
+    if (!LATIN.test(term)) return source.includes(term);
+    return new RegExp(`(?<![A-Za-z0-9])${escape(term)}(?![A-Za-z0-9])`, 'i').test(source);
+}
+
+/** User dictionary lines look like "source = translation or meaning". */
+export function parseDictionary(text) {
+    return String(text ?? '').split('\n').map(line => {
+        const at = line.indexOf('=');
+        return at > 0 ? [line.slice(0, at).trim(), line.slice(at + 1).trim()] : null;
+    }).filter(entry => entry?.[0] && entry[1]);
+}
+
+export function matchUserTerms(source, texts) {
+    // Later scopes (character, chat) replace earlier ones.
+    const terms = new Map();
+    for (const text of texts) for (const [term, meaning] of parseDictionary(text)) terms.set(term.toLowerCase(), [term, meaning]);
+    return [...terms.values()].filter(([term]) => occurs(source.replace(/[’]/g, '\''), term)).slice(0, 60);
+}
+
+export function matchHints(source, languages) {
+    const text = source.replace(/[’]/g, '\'');
+    const tables = [languages.includes('en') && EN, languages.includes('ja') && JA, languages.includes('zh') && ZH].filter(Boolean);
+    const found = tables.flatMap(table => Object.entries(table)).filter(([term]) => occurs(text, term));
+    return found.filter(([term]) => !found.some(([other]) => other !== term && other.includes(term))).slice(0, 25);
+}

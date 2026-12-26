@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>나랏말 연습 화면</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+<link rel="stylesheet" href="../../style.css">
+<style>
+:root{--SmartThemeBodyColor:#dcdcd2;--SmartThemeBlurTintColor:#2b2b31;--bg:#17171b;--field:#222228}
+:root.light{--SmartThemeBodyColor:#26262a;--SmartThemeBlurTintColor:#fff;--bg:#f2f1ed;--field:#fff}
+body{margin:0;background:var(--bg);color:var(--SmartThemeBodyColor);font:15px/1.6 "Noto Sans KR","Malgun Gothic",sans-serif}
+main{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:20px;max-width:1100px;margin:auto;padding:16px}
+@media(max-width:800px){main{grid-template-columns:minmax(0,1fr);padding:10px}}
+.mes{padding:10px 0;border-bottom:1px solid #8884}.mes_text p{margin:.4em 0}.extraMesButtons{float:right;display:flex;gap:12px}.mes_button{cursor:pointer;opacity:.6}
+.text_pole{background:var(--field);color:inherit;border:1px solid #8886;border-radius:5px;padding:5px 8px;font:inherit}
+.inline-drawer{background:var(--SmartThemeBlurTintColor);padding:8px 12px;border-radius:8px}.inline-drawer-toggle{display:flex;justify-content:space-between}
+dialog{background:var(--SmartThemeBlurTintColor);color:inherit;border:1px solid #8886;border-radius:10px;width:min(900px,94vw);max-height:92vh;overflow:auto;box-sizing:border-box}
+#toasts{position:fixed;top:8px;right:8px;z-index:9;display:grid;gap:6px;max-width:300px}#toasts div{background:#345;color:#fff;padding:8px 12px;border-radius:6px}
+</style></head>
+<body><main><div id="chat"></div><div id="extensions_settings2"></div></main><div id="toasts"></div><div id="message_template" hidden><div class="mes"><div class="extraMesButtons"></div></div></div>
+<script type="module">
+// A stand-in for SillyTavern: same event order and swipe/extra handling as release 1.20.1, with a scripted model.
+const handlers = {};
+const eventSource = { on: (name, fn) => (handlers[name] ??= []).push(fn), emit: async (name, ...args) => { for (const fn of handlers[name] ?? []) await fn(...args); } };
+const names = ['APP_READY', 'MESSAGE_RECEIVED', 'MESSAGE_SENT', 'CHARACTER_MESSAGE_RENDERED', 'USER_MESSAGE_RENDERED', 'MESSAGE_SWIPED', 'MESSAGE_UPDATED', 'CHAT_CHANGED', 'CHARACTER_RENAMED', 'MORE_MESSAGES_LOADED'];
+const eventTypes = Object.fromEntries(names.map(name => [name, name]));
+const st = globalThis.st = { calls: [], saves: 0, mode: 'ok', delay: 300, eventSource, eventTypes };
+const formatted = text => text.split(/\n\s*\n/).map(part => /^<(details|div)/.test(part) ? part : `<p>${part.replace(/\n/g, '<br>').replace(/\*([^*]+)\*/g, '<em>$1</em>').replace(/class="nrt/g, 'class="custom-nrt')}</p>`).join('');
+const draw = id => { document.querySelector(`.mes[mesid="${id}"] .mes_text`).innerHTML = formatted(st.context.chat[id].extra?.display_text ?? st.context.chat[id].mes); };
+const add = id => { const m = st.context.chat[id]; document.querySelector('#chat').insertAdjacentHTML('beforeend', `<div class="mes" mesid="${id}"><div class="extraMesButtons"></div><b>${m.name}</b><div class="mes_text"></div></div>`); draw(id); };
+const notes = '<notes>no cap || 거짓말 아니고 진심이라는 말 || 진짜로\nplead the Fifth || 대답을 거부하겠다는 말 || 묵비권</notes>';
+const answers = {
+    ok: m => { const s = m[1].content.match(/<source>\n([\s\S]*)\n<\/source>/)?.[1] ?? '';
+        if (m[0].content.includes('Return only one JSON')) return JSON.stringify({ origin: 'original', work: '', type: 'multi', reason: '빵집에서 여러 사람이 함께 나와요.', cards: [{ name: 'Mabel', koName: '메이블', level: '손님에게 해요체, 동생에게 반말', endings: '-거든, -잖아', habits: '“아니, 근데”로 말을 시작함', address: '손님 → 사장님', tone: '씩씩하고 솔직함', examples: ['빵 아직 뜨거워요.', '내가 했거든.'], main: true, check: false }, { name: 'Otis', koName: '오티스', level: '모두에게 하십시오체', tone: '느긋함', examples: ['천천히 하시지요.'] }] });
+        if (/into English/.test(m[1].content)) return '<translation>Is the bread still warm?</translation>';
+        const seals = (s.match(/⟦\d+⟧/g) ?? []).join(' ');
+        return `${notes}<translation>메이블이 밀가루 묻은 손을 털었다. “진짜로, 이 빵 끝내줘.” ${seals}\n\n“탄 건 누가 그랬는데?”\n\n“음… 그건, 그러니까, 묵비권⟦n1⟧ 쓸게요.”</translation><footnotes>1 || 미국 헌법 수정 제5조에 있는, 불리한 진술을 거부할 권리.</footnotes>`; },
+    refuse: () => 'I am sorry, but I cannot help with translating this content.',
+};
+let chatId = 'bakery-1';
+let popups = null;
+class Popup { constructor(content, type, _, o) { this.d = document.createElement('dialog'); this.d.append(content); const row = document.createElement('div'); row.className = 'nrt-row'; for (const [label, value] of [[o.okButton, 1], [o.cancelButton, 0]]) { const b = document.createElement('button'); b.textContent = label; b.className = 'nrt-button popup-' + value; b.onclick = () => this.end(value); row.append(b); } this.d.append(row); popups = this; }
+    end(value) { this.d.close(); this.d.remove(); this.done(value); } show() { document.body.append(this.d); this.d.showModal(); return new Promise(done => { this.done = done; }); } async completeCancelled() { this.end(0); }
+    static show = { confirm: async () => true }; }
+st.context = { chat: [], chatMetadata: {}, extensionSettings: {}, characters: [{ name: 'Mabel', avatar: 'mabel.png', data: { description: 'Mabel runs a bakery with her brother Otis.', first_mes: 'Hi {{user}}' } }], characterId: 0, groupId: null, groups: [], name1: 'Robin', powerUserSettings: {},
+    eventSource, eventTypes, saveSettingsDebounced() {}, saveChat: async () => { st.saves++; }, saveMetadata: async () => {}, getCurrentChatId: () => chatId, updateMessageBlock: draw, unshallowCharacter: async () => {},
+    ConnectionManagerRequestService: { getSupportedProfiles: () => [{ id: 'p1', name: '번역용 프로필' }], sendRequest: async (id, m, n, o) => { st.calls.push(m); await new Promise((r, j) => { setTimeout(r, st.delay); o.signal?.addEventListener('abort', () => j(new DOMException('x', 'AbortError'))); }); if (st.mode === 'down') throw new Error('API request failed', { cause: new Error('429 Too Many Requests') }); return { content: answers[st.mode](m) }; } },
+    generateRawData: async o => st.context.ConnectionManagerRequestService.sendRequest('p1', o.prompt, 0, {}), extractMessageFromData: d => d.content,
+    Popup, POPUP_TYPE: { CONFIRM: 2 }, SlashCommandParser: { addCommandObject() {} }, SlashCommand: { fromProps: x => x }, SlashCommandArgument: { fromProps: x => x }, ARGUMENT_TYPE: {} };
+globalThis.SillyTavern = { getContext: () => st.context };
+globalThis.toastr = Object.fromEntries(['info', 'success', 'warning', 'error'].map(k => [k, (text, title) => { const d = document.createElement('div'); d.textContent = `${title}: ${text}`; document.querySelector('#toasts').append(d); st.toast = d.textContent; setTimeout(() => d.remove(), 2500); return d; }]));
+toastr.clear = d => d?.remove();
+st.popup = () => popups;
+st.receive = async mes => { const id = st.context.chat.push({ name: 'Mabel', mes, extra: {}, swipe_id: 0, swipes: [mes], swipe_info: [{ extra: {} }] }) - 1; await eventSource.emit('MESSAGE_RECEIVED', id); add(id); await eventSource.emit('CHARACTER_MESSAGE_RENDERED', id); return id; };
+st.send = async mes => { const id = st.context.chat.push({ name: 'Robin', is_user: true, mes, extra: {} }) - 1; await eventSource.emit('MESSAGE_SENT', id); add(id); await eventSource.emit('USER_MESSAGE_RENDERED', id); return id; };
+st.edit = async (id, mes) => { st.context.chat[id].mes = mes; draw(id); await eventSource.emit('MESSAGE_UPDATED', id); };
+st.swipe = async (id, to, mes) => { const m = st.context.chat[id]; if (mes) { m.swipes[to] = mes; m.swipe_info[to] = { extra: {} }; } m.swipe_id = to; m.mes = m.swipes[to]; m.extra = structuredClone(m.swipe_info[to].extra); draw(id); await eventSource.emit('MESSAGE_SWIPED', id); };
+st.leave = async id => { chatId = id; st.context.chat = []; st.context.chatMetadata = {}; document.querySelector('#chat').replaceChildren(); await eventSource.emit('CHAT_CHANGED', id); };
+st.sample = 'Mabel dusted the flour off her hands. "No cap, this bread slaps." {{user}} laughed.\n\n"Who burned the other one?"\n\n"Um… I, uh, plead the Fifth."';
+await import('../../index.js');
+await eventSource.emit('APP_READY');
+st.ready = true;
+</script></body></html>

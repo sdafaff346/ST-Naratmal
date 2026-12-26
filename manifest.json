@@ -1,0 +1,10 @@
+{
+    "display_name": "나랏말",
+    "loading_order": 30,
+    "js": "index.js",
+    "css": "style.css",
+    "author": "sdafaff346",
+    "version": "0.1.0",
+    "homePage": "https://github.com/sdafaff346/ST-Naratmal",
+    "auto_update": false
+}
