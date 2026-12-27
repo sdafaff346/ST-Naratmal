@@ -14,7 +14,7 @@ export const SWEAR = { '': '원문만큼', none: '욕 없이', mild: '순하게'
 export const WORD_KINDS = { '': '정하지 않음', place: '지명', group: '조직', skill: '기술', item: '물건' };
 export const OWN_NEEDED = 4;
 const FIELD_UI = {
-    name: ['이름', '1인봇은 {{char}}, 그 밖에는 원문 이름', 1],
+    name: ['이름', '1인봇은 {{char}}, 아니면 원문 이름', 1],
     koName: ['번역할 때 쓸 이름', '비우면 알아서 옮겨요', 1],
     aliases: ['다른 이름·별명', '쉼표로 나눠 적어요', 1],
     level: ['존댓말·반말', '예: 해요체 to customers, 반말 to brother', 2],

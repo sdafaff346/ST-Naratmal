@@ -15,20 +15,20 @@ function recordsPart() {
     const other = countForeign();
     const total = mine.char + mine.user;
     const left = other.char + other.user;
-    return `<section><h4>이 채팅의 번역 ${total}개</h4>
+    return `<section class="nrt-group"><h4>이 채팅의 번역 ${total}개</h4>
 <p class="nrt-hint">파일로 받아 다른 기기나 복사한 채팅에 넣을 수 있어요. 원문이 똑같은 메시지를 찾아 넣어서 순서가 달라도 돼요.</p>
 <div class="nrt-row">${button('records-save', '기록 파일 받기', total ? '' : 'disabled')}${button('records-open', '기록 불러오기')}<input type="file" accept=".json,application/json" data-records hidden></div>
 <div class="nrt-row">${button('records-pick', '골라서 지우기', total ? '' : 'disabled')}${button('records-wipe', '모두 지우기', total ? '' : 'disabled')}</div></section>
-${left ? `<section><h4>다른 확장이 남긴 번역 ${left}개</h4>
+${left ? `<section class="nrt-group"><h4>다른 확장이 남긴 번역 ${left}개</h4>
 <p class="nrt-hint">가져오면 나랏말에서 고칠 수 있고, 지우면 원문이 보여요.</p>
 <div class="nrt-row">${button('records-adopt', '나랏말로 가져오기')}${button('records-clear', '지우고 원문 보기')}</div></section>` : ''}`;
 }
 
 export const vaultPage = () => `${recordsPart()}
-<section><h4>백업</h4>
+<section class="nrt-group"><h4>백업</h4>
 <p class="nrt-hint">설정과 ‘모든 채팅’, ‘이 캐릭터’ 서책을 파일 하나로 받아요. 고친 문장도 들어가고, API 연결은 들어가지 않아요. ‘이 채팅’ 서책은 그 채팅 파일에 이미 들어 있어요.</p>
 <div class="nrt-row">${button('backup-save', '백업 파일 받기')}${button('backup-open', '백업 불러오기')}<input type="file" accept=".json,application/json" data-backup hidden></div></section>
-<section><h4>처음으로 되돌리기</h4>
+<section class="nrt-group"><h4>처음으로 되돌리기</h4>
 <p class="nrt-hint">무엇을 지울지 다음 창에서 골라요.</p>
 <div class="nrt-row">${button('reset', '초기화…')}</div></section>`;
 

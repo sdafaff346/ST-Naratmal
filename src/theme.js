@@ -4,10 +4,10 @@
 import { settings } from './store.js';
 
 const FIXED = {
-    dark: { back: [35, 35, 35], text: [244, 242, 240] },
-    light: { back: [255, 255, 255], text: [42, 38, 36] },
+    dark: { back: [21, 23, 28], card: [31, 34, 41], text: [236, 238, 242], accent: [158, 182, 255] },
+    light: { back: [243, 244, 246], card: [255, 255, 255], text: [27, 30, 37], accent: [45, 79, 156] },
 };
-const ACCENTS = [[242, 162, 92], [168, 82, 14]];
+const ACCENT = [242, 162, 92];
 const BLACK = [24, 22, 21];
 const WHITE = [250, 249, 247];
 
@@ -40,17 +40,28 @@ export function readable(candidates, back, needed = 4.5) {
     return candidates.find(color => contrast(color, back) >= needed) ?? (contrast(BLACK, back) > contrast(WHITE, back) ? BLACK : WHITE);
 }
 
-export function palette(back, texts, accents) {
+/** The theme's own colour, moved towards black or white only as far as reading needs. */
+function near(color, back) {
+    const end = contrast(BLACK, back) > contrast(WHITE, back) ? BLACK : WHITE;
+    for (let share = 1; share > 0; share -= .1) if (contrast(blend(color, end, share), back) >= 4.6) return blend(color, end, share);
+    return end;
+}
+
+export function palette(back, texts, wanted, own) {
     const text = readable(texts, back);
-    const accent = readable(accents, back);
-    const soft = blend(text, back, .07);
-    const quiet = blend(text, back, .74);
+    // A card is a little closer to the text; on middling greys that would cost legibility, so it steps away instead.
+    const step = blend(text, back, .05);
+    const away = contrast(BLACK, text) > contrast(WHITE, text) ? BLACK : WHITE;
+    const card = own ?? (contrast(text, step) >= 6 ? step : blend(away, back, .1));
+    const accent = near(wanted, card);
+    const soft = blend(text, card, .07);
+    const quiet = blend(text, card, .7);
     return {
-        back, text, accent, soft,
-        on: readable([[42, 21, 0]], accent),
+        back, card, text, accent, soft,
+        on: readable([WHITE], accent),
         hint: contrast(quiet, soft) >= 4.5 ? quiet : text,
-        line: blend(text, back, .24),
-        off: blend(text, back, .5),
+        line: blend(text, card, .12),
+        off: blend(text, card, .42),
         dark: contrast(WHITE, back) > contrast(BLACK, back),
     };
 }
@@ -82,22 +93,29 @@ export function paint(element) {
     const theme = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
     let colors;
     if (FIXED[mode]) {
-        colors = palette(FIXED[mode].back, [FIXED[mode].text], ACCENTS);
+        const { back, card, text, accent } = FIXED[mode];
+        colors = palette(back, [text], accent, card);
         element.classList.add('nrt-solid');
     } else {
         const texts = [parse(getComputedStyle(element.parentElement ?? element).color)];
         if (theme('--SmartThemeBodyColor')) texts.push(parse(theme('--SmartThemeBodyColor')));
-        const accents = theme('--SmartThemeQuoteColor') ? [parse(theme('--SmartThemeQuoteColor')), ...ACCENTS] : ACCENTS;
+        const accent = theme('--SmartThemeQuoteColor') ? parse(theme('--SmartThemeQuoteColor')).slice(0, 3) : ACCENT;
         let back = painted(element);
         if (!back) {
             // A wallpaper shows through: lay our own sheet under the text.
             back = contrast(texts[0], BLACK) > contrast(texts[0], WHITE) ? [35, 35, 35] : [252, 251, 250];
             element.classList.add('nrt-solid');
         }
-        colors = palette(back, texts.map(color => color.slice(0, 3)), accents.map(color => color.slice(0, 3)));
+        colors = palette(back, texts.map(color => color.slice(0, 3)), accent);
     }
-    for (const name of ['back', 'text', 'accent', 'soft', 'on', 'hint', 'line', 'off']) element.style.setProperty(`--nrt-${name}`, `rgb(${colors[name].join(' ')})`);
+    for (const name of ['back', 'text', 'accent', 'soft', 'on', 'hint', 'line', 'off', 'card']) element.style.setProperty(`--nrt-${name}`, `rgb(${colors[name].join(' ')})`);
     element.dataset.nrtShade = colors.dark ? 'dark' : 'light';
+    // The window around our sheet takes the same colours, buttons included.
+    const frame = element.classList.contains('nrt-dialog') && element.closest('dialog.popup');
+    if (frame) {
+        frame.classList.toggle('nrt-frame', element.classList.contains('nrt-solid'));
+        for (const name of ['card', 'text', 'soft', 'accent', 'on']) frame.style.setProperty(`--nrt-${name}`, `rgb(${colors[name].join(' ')})`);
+    }
 }
 
 let waiting = 0;
