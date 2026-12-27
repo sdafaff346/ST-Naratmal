@@ -1,6 +1,6 @@
 // Settings (global and per character) live in extensionSettings, per-chat data in chatMetadata.
 
-import { withNames } from './cards.js';
+import { fillNames, withNames } from './cards.js';
 
 export const KEY = 'naratmal';
 export const ctx = () => SillyTavern.getContext();
@@ -17,6 +17,8 @@ export const DEFAULTS = {
     notes: true,
     scene: true,
     learn: true,
+    humor: 'bold',
+    punch: false,
     review: false,
     profile: '',
     helper: '',
@@ -122,10 +124,17 @@ export function resolveScopes(message) {
     const everyone = members.map(item => characterScope(item.avatar));
     const chat = chatScope();
     const field = name => ({ common: common[name], character: own.map(scope => scope[name]).filter(text => text.trim()).join('\n'), chat: chat[name] });
+    // {{char}} in a character's own text is that character; elsewhere it is whoever speaks.
+    const names = speakers.map(item => item.name).join(', ');
+    const told = name => ({
+        common: fillNames(common[name], names, ctx().name1),
+        character: own.map((scope, index) => fillNames(scope[name], speakers[index].name, ctx().name1)).filter(text => text.trim()).join('\n'),
+        chat: fillNames(chat[name], names, ctx().name1),
+    });
     const bot = own.map(scope => scope.bot).find(item => item.type || item.origin) ?? { origin: '', work: '', type: '' };
     return {
-        instructions: field('instruction'),
-        outInstructions: field('outInstruction'),
+        instructions: told('instruction'),
+        outInstructions: told('outInstruction'),
         banned: Object.values(field('banned')),
         dictionaries: Object.values(field('dictionary')),
         characterCards: chat.fresh.cards ? [] : members.flatMap((item, index) => everyone[index].cards.map(card => withNames(card, item.name, ctx().name1))),

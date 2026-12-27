@@ -31,8 +31,11 @@ const FIELD_UI = {
     habits: ['말버릇', '예: starts with “아니 근데”', 2],
     address: ['상대를 부르는 말', '예: regulars → 사장님, brother → 야', 2],
     tone: ['말투 분위기', '예: blunt but caring', 2],
+    swear: ['욕 강도', '이 인물에게만 적용돼요. 다정하거나 진지한 대사에는 욕을 넣지 않아요.', 1],
+    swearStyle: ['욕 스타일', '예: 찰지고 능글맞게, 비꼬듯, 짧게 툭툭', 1],
     examples: ['예시 대사', '이 인물이 할 법한 말을 1~2줄. 한국어로 써도 돼요', 3],
 };
+const SWEAR = { '': '원문만큼', none: '욕 없이', mild: '순하게', strong: '세게', max: '아주 세게' };
 const WORD_KINDS = { '': '정하지 않음', place: '지명', group: '조직', skill: '기술', item: '물건' };
 const TEXTS = {
     instruction: ['답변 번역 지시문', '예: 지문은 “-다”로 끝내 줘.', 4],
@@ -137,6 +140,7 @@ ${check('autoOut', '보낼 때 내 글도 자동으로 번역', '꺼도 입력�
 <input type="range" min="1" max="5" step="1" value="${data.freedom}" style="--nrt-at:${(data.freedom - 1) * 25}%" data-set="freedom" aria-labelledby="nrt-freedom-label" aria-valuetext="${FREEDOM[data.freedom][0]}">
 <div class="nrt-ends"><span>말뜻 그대로</span><span>의역</span></div>
 <small>${FREEDOM[data.freedom][1]} 어느 쪽을 골라도 빠뜨리거나 줄이지 않고 세세하게 옮겨요.</small></div>
+${choice('humor', '농담과 허세', { bold: '더 웃기고 세게', keep: '원문만큼' }, '웃기거나 으스대거나 화내는 대목에만 써요. 욕 강도는 인물 탭의 말씨에서 한 명씩 정해요.')}
 ${choice('footnotes', '역주', { off: '달지 않기', few: '꼭 필요할 때만', many: '자세히' }, '모르면 이해하기 어려운 말장난이나 문화를 짧게 풀어 줘요.')}
 ${data.footnotes === 'off' ? '' : choice('footnoteMode', '역주 보는 방법', { tap: '번호를 누르면 보기', below: '문단 바로 아래', end: '글 맨 아래에 접기', off: '숨기기' })}
 <section><h4>한꺼번에 번역</h4>
@@ -164,7 +168,7 @@ function listRow(kind, item, title, badges, line) {
 
 function cardList(cards) {
     if (!cards.length) return empty(cardScope === 'chat' ? '이 채팅에만 쓸 말씨가 없어요.' : '아직 적어 둔 말씨가 없어요. 직접 쓰거나 AI에게 초안을 맡겨 보세요.');
-    return `<ul class="nrt-cards">${cards.map(card => listRow('card', card, card.koName || card.name, `${card.main ? '<i>주인공</i>' : ''}${card.check ? '<i class="nrt-warn">원작 확인 필요</i>' : ''}`, card.level || card.tone || '말투를 적어 주세요')).join('')}</ul>`;
+    return `<ul class="nrt-cards">${cards.map(card => listRow('card', card, card.koName || card.name, `${card.main ? '<i>주인공</i>' : ''}${card.check ? '<i class="nrt-warn">원작 확인 필요</i>' : ''}${card.swear ? `<i>욕 ${SWEAR[card.swear].replace(/^욕 /, '')}</i>` : ''}`, card.level || card.tone || '말투를 적어 주세요')).join('')}</ul>`;
 }
 
 /** In a chat the character's list can be set aside without deleting it. */
@@ -212,6 +216,7 @@ ${freshSwitch('cards', '말씨')}
 ${cardList(cards)}
 ${scanRow(busy)}
 <div class="nrt-row">${button('card-new', '직접 쓰기', busy)}${button('ai-cards', 'AI 초안', busy)}${button('ai-people', '새 인물 찾기', busy)}${ownButton()}${cards.length ? button('card-clear', '모두 비우기', busy) : ''}</div>
+<p class="nrt-hint">말씨를 누르면 그 인물의 욕 강도와 스타일도 고를 수 있어요.</p>
 <p class="nrt-hint">내 말씨는 이 채팅에 내 글이 4개 쌓이면 만들 수 있고, 내 글을 번역할 때 써요.</p>
 <p class="nrt-hint">AI 버튼을 누르면 캐릭터 설명과 최근 대화가 도우미 모델로 한 번 전송돼요. 저장을 누르기 전에는 바뀌지 않아요.</p>
 ${jobRow()}</section>`;
@@ -238,6 +243,7 @@ ${check('notes', '속뜻 풀이 남기기', '슬랭과 관용구를 먼저 풀�
 ${check('scene', '말높이 이어 가기', '누가 누구에게 존댓말이나 반말을 쓰는지 먼저 적고 옮겨요. 다음 답변에서도 그대로 이어 가요.')}
 ${check('learn', '내가 고친 번역에서 배우기', '비교 화면에서 고친 문장을 이 채팅의 다음 번역에 참고해요.')}
 ${check('review', '한 번 더 다듬기', '번역투와 빠진 곳을 다시 살펴요. 시간과 비용이 약 두 배예요.')}
+${check('punch', '재미 다듬기', '밋밋해진 농담과 서술만 골라 한 번 더 고쳐요. 요청이 한 번 늘어요.')}
 ${field('함께 읽을 앞 대화 수', number('contextCount', 0, 10), '많을수록 문맥을 잘 알지만 비용이 늘어요.')}
 <div class="nrt-pair">${field('응답 길이 (토큰)', number('maxTokens', 512, 65536), '모델이 생각하는 길이도 여기서 빠져요. 끊기면 알아서 늘려 다시 받아요.')}${field('기다리는 시간 (초)', number('timeout', 20, 900))}</div>
 ${field('건드리지 않을 태그', `<input class="text_pole" data-set="skipTags" value="${escape(settings().skipTags)}" placeholder="예: status, memo">`, '이 태그 안의 글은 번역하지 않아요. 쉼표로 나눠요.')}
@@ -294,6 +300,7 @@ function popup(content, ok, options = {}) {
 function cardForm(card) {
     return `${CARD_FIELDS.map(key => {
         const [label, hint, rows] = FIELD_UI[key];
+        if (key === 'swear') return field(label, `<select class="text_pole" data-field="swear">${options(SWEAR, card.swear ?? '')}</select>`, hint);
         return field(label, rows === 1
             ? `<input class="text_pole" data-field="${key}" value="${escape(card[key])}" placeholder="${escape(hint)}">`
             : `<textarea class="text_pole" rows="${rows}" data-field="${key}" placeholder="${escape(hint)}">${escape(card[key])}</textarea>`);
@@ -389,6 +396,8 @@ ${groups.map(({ kind, drafts, items }, at) => `<section data-group="${at}">${onl
         const list = LISTS[kind];
         const entry = list.make({ ...drafts[Number(item.dataset.index)], ...readForm(item) });
         const at = items.findIndex(old => list.same(old, entry));
+        // The AI does not decide this one, so a new draft keeps what the user chose before.
+        if (at >= 0 && kind === 'card') for (const key of ['swear', 'swearStyle']) entry[key] ||= items[at][key] ?? '';
         if (at >= 0) items[at] = entry;
         else items.push(entry);
         count[list.noun] = (count[list.noun] ?? 0) + 1;

@@ -1,11 +1,20 @@
 // Voice notes (말씨): how each person talks.
 
-export const CARD_FIELDS = ['name', 'aliases', 'koName', 'level', 'endings', 'dialect', 'habits', 'address', 'tone', 'examples'];
+export const CARD_FIELDS = ['name', 'aliases', 'koName', 'level', 'endings', 'dialect', 'habits', 'address', 'tone', 'swear', 'swearStyle', 'examples'];
+
+/** How hard someone swears in the translation. An empty choice follows the source. */
+export const SWEARING = {
+    none: 'never swears. Turn every swear word into a clean expression that keeps the anger, contempt or joke.',
+    mild: 'swears only mildly. Tone strong swear words down to light, everyday ones and keep the attitude.',
+    strong: 'swears hard. Where the source swears, insults, threatens or boasts, choose a rough, vivid swear word one step stronger than the source.',
+    max: 'swears very hard. Where the source swears, insults, threatens, boasts or complains, use the coarsest expressions this person would really spit out, and let them carry the rhythm of the line.',
+};
 
 let counter = 0;
 export function newCard(values = {}) {
     const card = { id: `c${Date.now().toString(36)}${(counter++).toString(36)}`, main: false, enabled: true, source: 'manual', check: false };
     for (const field of CARD_FIELDS) card[field] = text(values[field]);
+    if (!Object.hasOwn(SWEARING, card.swear)) card.swear = '';
     for (const flag of ['main', 'enabled', 'check']) if (typeof values[flag] === 'boolean') card[flag] = values[flag];
     if (values.source === 'ai') card.source = 'ai';
     return card;
@@ -17,10 +26,12 @@ export function text(value) {
     return value === undefined || value === null ? '' : String(value).trim();
 }
 
+export const fillNames = (value, char = '', user = '') => String(value ?? '').replace(/\{\{char\}\}/gi, () => char).replace(/\{\{user\}\}/gi, () => user);
+
 /** {{char}} and {{user}} stand for names until the note is used. */
 export function withNames(card, char = '', user = '') {
     const filled = { ...card };
-    for (const field of CARD_FIELDS) filled[field] = String(card[field] ?? '').replace(/\{\{char\}\}/gi, () => char).replace(/\{\{user\}\}/gi, () => user);
+    for (const field of CARD_FIELDS) filled[field] = fillNames(card[field], char, user);
     return filled;
 }
 
@@ -80,9 +91,15 @@ export function pickCards(cards, { source, context = '', speaker = '', single = 
 
 const LABELS = { aliases: 'Also called', koName: 'Name in translation', level: 'Speech level', endings: 'Typical endings', dialect: 'Dialect', habits: 'Verbal habits', address: 'How they address others', tone: 'Voice', examples: 'Example lines' };
 
+function swearing({ swear, swearStyle }) {
+    if (!swear && !swearStyle) return '';
+    return ['Swearing:', SWEARING[swear], swearStyle && `Style: ${swearStyle.replace(/\n+/g, ' / ')}`].filter(Boolean).join(' ');
+}
+
 export function describeCard(card) {
     const lines = [`[${card.name || card.koName}]`];
     for (const [field, label] of Object.entries(LABELS)) if (card[field]) lines.push(`${label}: ${card[field].replace(/\n+/g, ' / ')}`);
+    if (swearing(card)) lines.push(swearing(card));
     return lines.join('\n');
 }
 

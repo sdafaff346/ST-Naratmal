@@ -150,6 +150,8 @@ function makeJob(message, source, target, outgoing, freedom) {
         scene,
         levels: scene ? levelsBefore(message) : [],
         corrections: options.learn && !outgoing ? corrections(incoming(ctx().chat)) : [],
+        humor: outgoing ? 'keep' : options.humor,
+        punch: options.punch && !outgoing,
         review: options.review && !outgoing,
         skipTags: options.skipTags.split(','),
         instructions: outgoing ? scopes.outInstructions : scopes.instructions,

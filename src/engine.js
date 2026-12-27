@@ -1,6 +1,6 @@
 import { missingSeals, seal, unseal, withoutSeals } from './seal.js';
 import { detectLanguages, isAlready, languageCode, looksUntranslated } from './language.js';
-import { buildReview, buildTranslation } from './prompt.js';
+import { buildPunch, buildReview, buildTranslation } from './prompt.js';
 import { matchHints, matchUserTerms } from './lexicon.js';
 import { matchWords, missedWords } from './words.js';
 import { findBanned } from './banned.js';
@@ -104,7 +104,7 @@ function problem(text, source, pieces, { target, banned, book, game }) {
 
 /**
  * Translates one message.
- * @param {object} job see buildTranslation, plus skipTags, dictionaries, words, reverse and review
+ * @param {object} job see buildTranslation, plus skipTags, dictionaries, words, reverse, review and punch
  * @param {(messages: object[], options?: {longer?: boolean}) => Promise<string>} request
  */
 export async function translate(job, request, onStep = () => {}) {
@@ -114,6 +114,8 @@ export async function translate(job, request, onStep = () => {}) {
     // A forbidden word inside a fixed translation from the word book would reject every attempt; the word book wins there.
     const fixed = matchWords(job.source, job.words ?? [], job.reverse).map(word => word.meaning);
     const banned = (job.banned ?? []).filter(word => !fixed.some(meaning => findBanned(meaning, [word]).length));
+    const extra = [job.review && ['review', buildReview], job.punch && ['punch', buildPunch]].filter(Boolean);
+    const passes = 1 + extra.length;
     const parts = splitText(sealed);
     const done = [];
     const notes = [];
@@ -148,7 +150,7 @@ export async function translate(job, request, onStep = () => {}) {
             hints: matchHints(plain, languages),
             context: index ? `${job.context ?? ''}\n[just before this passage]\n${parts[index - 1].slice(-600)}\n=> ${done[index - 1].slice(-600)}` : job.context,
         };
-        onStep({ step: 'translate', index, total: parts.length, passes: job.review ? 2 : 1 });
+        onStep({ step: 'translate', index, total: parts.length, passes });
         const rules = { target, banned, book: words, game: job.profile?.type === 'rpg' };
         const slips = text => findBanned(text, banned).length + missedWords(withoutSeals(text), words).length;
         let best = null;
@@ -157,7 +159,7 @@ export async function translate(job, request, onStep = () => {}) {
         const ask = async messages => {
             const first = parseReply(await request(messages));
             if (!first.cut || onlyTagMissing(first.text, source)) return first;
-            onStep({ step: 'longer', index, total: parts.length, passes: job.review ? 2 : 1 });
+            onStep({ step: 'longer', index, total: parts.length, passes });
             const second = parseReply(await request(messages, { longer: true }).catch(error => {
                 // Some models refuse a longer allowance; halving the passage still works for them.
                 if (error.request) return first.text ? '<translation>' : '';
@@ -196,15 +198,15 @@ export async function translate(job, request, onStep = () => {}) {
         }
         if (!best) throw new Error(failure?.message ?? '번역하지 못했어요.');
 
-        if (job.review) {
-            onStep({ step: 'review', index, total: parts.length, passes: 2 });
+        for (const [at, [step, build]] of extra.entries()) {
+            onStep({ step, index, total: parts.length, passes, pass: at + 1 });
             try {
-                const { text: reviewed, cut: short } = parseReply(await request(buildReview(part, best.text)));
-                const ratio = reviewed.length / Math.max(1, best.text.length);
-                // Verified edit: anything suspicious rolls back to the first draft.
-                const wrong = problem(reviewed, source, pieces, rules);
-                if (!(short && !onlyTagMissing(reviewed, source)) && (!wrong || wrong.slips <= slips(best.text)) && ratio > 0.6 && ratio < 1.6
-                    && markerNumbers(best.text).every(number => markerNumbers(reviewed).includes(number))) best.text = reviewed;
+                const { text: edited, cut: short } = parseReply(await request(build(part, best.text)));
+                const ratio = edited.length / Math.max(1, best.text.length);
+                // Verified edit: anything suspicious rolls back to the text before it.
+                const wrong = problem(edited, source, pieces, rules);
+                if (!(short && !onlyTagMissing(edited, source)) && (!wrong || wrong.slips <= slips(best.text)) && ratio > 0.6 && ratio < 1.6
+                    && markerNumbers(best.text).every(number => markerNumbers(edited).includes(number))) best.text = edited;
             } catch (error) {
                 if (error.name === 'AbortError') throw error;
             }

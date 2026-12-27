@@ -1,4 +1,4 @@
-import { BOT_NOTES, CORE, FOOTNOTE_NOTES, FREEDOM_NOTES, FREEDOM_RULE, OWN_TURN, SOURCE_NOTES, TARGET_NOTES, VARIETY_NOTES } from './knowledge.js';
+import { BOLD_HUMOR, BOT_NOTES, CORE, FOOTNOTE_NOTES, FREEDOM_NOTES, FREEDOM_RULE, OWN_TURN, SOURCE_NOTES, SWEAR_NOTE, TARGET_NOTES, VARIETY_NOTES } from './knowledge.js';
 import { describeCard } from './cards.js';
 import { describeWord } from './words.js';
 import { languageCode } from './language.js';
@@ -36,6 +36,8 @@ export function buildTranslation(job) {
         job.own && OWN_TURN,
         ...job.languages.filter(code => code !== target).map(code => SOURCE_NOTES[code]),
         `Closeness to the wording\n${FREEDOM_NOTES[job.freedom] ?? FREEDOM_NOTES[3]}\n${FREEDOM_RULE}`,
+        job.humor === 'bold' && BOLD_HUMOR,
+        job.cards?.some(card => card.swear || card.swearStyle) && SWEAR_NOTE,
         output(job),
     ].filter(Boolean).join('\n\n');
 
@@ -68,7 +70,16 @@ export function buildTranslation(job) {
 export function buildReview(job, draft) {
     const messages = buildTranslation({ ...job, notes: false, scene: false, footnotes: '' });
     messages[0].content += `\n\nReview task
-You are now the editor of a finished draft. Go through <draft> sentence by sentence beside <source> and make it a better translation: as accurate as the source allows, and as natural as if it had been written in the target language. Meaning, strength of feeling, each speaker's level and voice, and small details stay anchored to <source>; put back anything that was skipped and take out anything that was added. Leave good sentences exactly as they are, and keep every ⟦n1⟧-style footnote marker of the draft in place. Output the complete corrected translation.`;
+You are now the editor of a finished draft. Go through <draft> sentence by sentence beside <source> and make it a better translation: as accurate as the source allows, as natural as if it had been written in the target language, and as funny and full of attitude where the source is. Meaning, strength of feeling, each speaker's level and voice, and small details stay anchored to <source>; put back anything that was skipped and take out anything that was added. Leave good sentences exactly as they are, and keep every ⟦n1⟧-style footnote marker of the draft in place. Output the complete corrected translation.`;
+    messages[1].content += `\n\n${block('draft', draft)}`;
+    return messages;
+}
+
+/** Optional last pass: only wit, attitude and rhythm. */
+export function buildPunch(job, draft) {
+    const messages = buildTranslation({ ...job, notes: false, scene: false, footnotes: '' });
+    messages[0].content += `\n\nComedy pass
+<draft> is a finished, accurate translation. Read it beside <source> and look only for places where the source is funny, boastful, sarcastic, petty or full of attitude and the draft is flat: a joke explained or translated word for word, a punch word buried in the middle, a fragment padded into a full sentence, narration in a character's voice turned into a neutral report, a boast, insult or swear word nobody would say. Rewrite those lines so they land. Copy every other line exactly as it is, and change nothing at all if the passage is serious. Keep the facts, the order, the line breaks and every ⟦n1⟧-style footnote marker. Output the complete text.`;
     messages[1].content += `\n\n${block('draft', draft)}`;
     return messages;
 }

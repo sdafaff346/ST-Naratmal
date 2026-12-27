@@ -4,7 +4,9 @@ import { loops, translate, untouchedLines } from '../src/engine.js';
 import { corrections, mergeLevels, parseScene, rewrittenLines } from '../src/memory.js';
 import { buildReview, buildTranslation } from '../src/prompt.js';
 import { findBanned } from '../src/banned.js';
+import { describeCard, newCard } from '../src/cards.js';
 import { matchHints } from '../src/lexicon.js';
+import { resolveScopes } from '../src/store.js';
 import { looksUntranslated } from '../src/language.js';
 
 const full = text => `<translation>${text}</translation>`;
@@ -91,4 +93,50 @@ test('banned Latin words need borders', () => {
 test('Korean hints and refusals in another script', () => {
     assert.deepEqual(matchHints('오늘 진짜 킹받네', ['ko']).map(([term]) => term), ['킹받']);
     assert.equal(looksUntranslated('申し訳ありませんが、お手伝いできません。', 'en'), true);
+});
+
+test('every translation carries the voice and humour rules, and the slang behind a joke is explained', () => {
+    const [system] = buildTranslation({ target: 'Korean', languages: ['en'], freedom: 1, source: 'Hi.', footnotes: 'off' });
+    assert.match(system.content, /Voice and humour/);
+    const terms = matchHints('Folded already? That bread is undefeated, shorty.', ['en']).map(([term]) => term);
+    assert.deepEqual(terms.sort(), ['folded', 'shorty', 'undefeated']);
+});
+
+test('names stand in for macros in the instructions', () => {
+    globalThis.SillyTavern = { getContext: () => ({
+        name1: 'Mina', groupId: null, characterId: 0, characters: [{ avatar: 'a.png', name: 'Mabel' }], chatMetadata: {},
+        extensionSettings: { naratmal: { common: { instruction: '{{user}} is a guest.' }, characters: { 'a.png': { instruction: '{{char}} brags.', outInstruction: 'To {{Char}}.' } } } },
+    }) };
+    const scopes = resolveScopes({ is_user: false, name: 'Mabel' });
+    assert.equal(scopes.instructions.common, 'Mina is a guest.');
+    assert.equal(scopes.instructions.character, 'Mabel brags.');
+    assert.equal(scopes.outInstructions.character, 'To Mabel.');
+});
+
+test('swearing is set per person and reaches the model only when chosen', () => {
+    const base = { target: 'Korean', languages: ['en'], freedom: 3, source: 'Hi.' };
+    const loud = newCard({ name: 'Mabel', swear: 'max', swearStyle: '짧게 툭툭' });
+    const calm = newCard({ name: 'Theo', swear: 'bogus' });
+    assert.equal(calm.swear, '');
+    const [system, user] = buildTranslation({ ...base, cards: [loud, calm], humor: 'bold' });
+    assert.match(user.content, /\[Mabel\]\nSwearing: swears very hard[^\n]*Style: 짧게 툭툭\n\n\[Theo\]\n?<?/);
+    assert.match(system.content, /Bold humour/);
+    assert.match(system.content, /overrides the rules about equal strength/);
+    const [plain] = buildTranslation({ ...base, cards: [calm], humor: 'keep' });
+    assert.doesNotMatch(plain.content, /Bold humour|overrides the rules about equal strength/);
+    assert.doesNotMatch(describeCard({ name: 'Old card' }), /Swearing/);
+});
+
+test('the comedy pass runs after the review and is rolled back when it breaks something', async () => {
+    const job = { source: 'She had one job, {{user}}.', target: 'Korean', freedom: 3, review: true, punch: true };
+    const run = async last => {
+        const steps = [];
+        const replies = ['할 일이 있었다, ⟦0⟧.', '할 일은 하나였다, ⟦0⟧.', last];
+        const result = await translate(job, async () => `<translation>${replies.shift()}</translation>`, step => steps.push([step.step, step.pass ?? 0, step.passes]));
+        return [result.text, steps];
+    };
+    const [good, steps] = await run('할 일은 딱 하나, ⟦0⟧.');
+    assert.equal(good, '할 일은 딱 하나, {{user}}.');
+    assert.deepEqual(steps, [['translate', 0, 3], ['review', 1, 3], ['punch', 2, 3]]);
+    assert.equal((await run('이름이 사라진 번역문.'))[0], '할 일은 하나였다, {{user}}.');
 });
