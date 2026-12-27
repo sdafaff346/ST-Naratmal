@@ -4,7 +4,8 @@ import { KEY, NUMBERS, chatCharacters, chatScope, clamp, ctx, saveChatScope, sav
 import { LANGUAGES, languageLabel } from './language.js';
 import { paint, watchTheme } from './theme.js';
 import { refreshInputButton } from './input.js';
-import { mascot } from './mascot.js';
+import { HAT, mascot } from './mascot.js';
+import { ICONS, bringOut, outside } from './icons.js';
 import { bulkRunning, outdated, ownTurns, recordOf, showAll, stopBulk, translateAgain, translateAll, translated, untranslated } from './messages.js';
 import { stripMarkers } from './footnotes.js';
 import { BOOKS, ORIGINS, OWN_NEEDED, SWEAR, TYPES, WORD_KINDS, canOpen, clearItems, currentCharacter, desk, draftOwn, editItem, openBook, removeItem, saveBook, scanAll } from './notebook.js';
@@ -97,8 +98,23 @@ ${group('설정', `${door('language', '언어', languageLabel(language.target ||
 ${door('model', '모델', translators()[data.profile])}
 ${door('reply', '역주와 다듬기', NOTES[data.footnotes])}
 ${door('vault', '번역 기록과 백업')}
+${door('icons', '아이콘', iconsNow())}
 ${door('more', '세부 설정')}`)}
 ${group('화면 색', segments('theme', '화면 색', SHADES))}`;
+}
+
+function iconsNow() {
+    const out = outside();
+    if (!out.length) return '모두 점 세 개 안';
+    return out.length > 1 ? `${out.length}개 꺼냄` : `${ICONS[out[0]][2]} 꺼냄`;
+}
+
+function iconsPage() {
+    const out = outside();
+    const line = ([key, [shape, , name]]) => `<label class="nrt-check"><span class="nrt-icon-name"><i class="${shape ? `fa-solid ${shape}` : ''}" aria-hidden="true">${shape ? '' : HAT}</i>${name}</span><input type="checkbox" class="nrt-switch" data-outside="${key}"${out.includes(key) ? ' checked' : ''}></label>`;
+    const open = document.body.classList.contains('expandMessageActions') ? '<p class="nrt-hint">지금은 실리태번 설정의 ‘메시지 작업 펼치기’가 켜져 있어서 모두 펼쳐져 보여요.</p>' : '';
+    return group('메시지 위에 꺼내 둘 아이콘', `<p class="nrt-hint">켠 것은 메시지 위에 바로 보이고, 끈 것은 점 세 개(…)를 누르면 나와요. 갓 말고는 번역한 글에만 보여요.</p>${open}${Object.entries(ICONS).map(line).join('')}`)
+        + group('입력창', check('inputIcon', '번역 아이콘 보이기', '보내기 버튼 옆의 갓이에요. 꺼도 ‘내 글을 보낼 때’ 자동 번역은 그대로 돼요.'));
 }
 
 const languagePage = () => `${group(inChat() ? '이 채팅' : '', `${languageOf('target', '내가 읽을 언어')}${languageOf('model', 'AI가 읽을 언어')}`)}
@@ -216,7 +232,7 @@ function warning() {
 const homeTop = () => `<div class="nrt-top">${pony(settings().enabled ? 'calm' : 'idle')}<label class="nrt-check"><span><b>나랏말</b><i class="nrt-version">${version}</i><small>${headline()}</small></span><input type="checkbox" class="nrt-switch" data-set="enabled" aria-label="나랏말 사용"${settings().enabled ? ' checked' : ''}></label></div>${warning()}`;
 
 function innerTop() {
-    const title = page === 'character' ? escape(currentCharacter().name) : BOOKS[page] ?? { language: '언어', model: '모델', reply: '역주와 다듬기', vault: '번역 기록과 백업', more: '세부 설정' }[page];
+    const title = page === 'character' ? escape(currentCharacter().name) : BOOKS[page] ?? { language: '언어', model: '모델', reply: '역주와 다듬기', vault: '번역 기록과 백업', icons: '아이콘', more: '세부 설정' }[page];
     return `<div class="nrt-title"><button type="button" class="nrt-back" data-page="home" aria-label="처음 화면으로"><span class="fa-solid fa-chevron-left" aria-hidden="true"></span></button>${Object.hasOwn(BOOKS, page) ? `<i class="nrt-spine nrt-of-${page}" aria-hidden="true"></i>` : ''}<b>${title}</b></div>`;
 }
 
@@ -225,7 +241,7 @@ export function refreshPanel() {
     const data = settings();
     if (!STYLE[data.style]) data.style = 'vivid';
     if (Object.hasOwn(BOOKS, page) && !canOpen(page)) page = 'home';
-    const pages = { home: homePage, language: languagePage, model: modelPage, reply: replyPage, vault: vaultPage, more: morePage };
+    const pages = { home: homePage, language: languagePage, model: modelPage, reply: replyPage, vault: vaultPage, icons: iconsPage, more: morePage };
     root.querySelector('.nrt-face-small').innerHTML = data.pony === 'off' ? '' : mascot('calm', false);
     root.querySelector('.nrt-content').innerHTML = `${page === 'home' ? homeTop() : innerTop()}<div class="nrt-page">${(pages[page] ?? bookPage)()}</div>`;
     paint(root.querySelector('.nrt-content'));
@@ -314,7 +330,7 @@ export async function askAgain(only, hint = '') {
 
 // ---- events
 
-const REDRAW = new Set(['enabled', 'style', 'footnotes', 'review', 'pony', 'theme', 'profile', 'helper']);
+const REDRAW = new Set(['enabled', 'style', 'footnotes', 'review', 'pony', 'theme', 'profile', 'helper', 'inputIcon']);
 
 async function pickLanguage(value, save) {
     let name = value;
@@ -366,6 +382,7 @@ function onChange({ target }) {
         if (file) ('records' in target.dataset ? openRecords : openBackup)(file).then(refreshPanel);
         return;
     }
+    if (target.dataset.outside) return bringOut(target.dataset.outside, target.checked);
     if (lang) {
         const { language } = chatScope(true);
         pickLanguage(target.value, value => { language[lang] = value; saveChatScope(); });

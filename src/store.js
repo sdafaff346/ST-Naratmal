@@ -28,6 +28,9 @@ export const DEFAULTS = {
     skipTags: '',
     pony: 'move',
     theme: 'auto',
+    /** Message icons kept outside the three dots, by name. */
+    outside: '',
+    inputIcon: true,
     common: {},
     characters: {},
 };

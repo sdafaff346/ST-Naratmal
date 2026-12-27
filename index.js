@@ -1,7 +1,7 @@
 import { ctx, renameCharacter, settings } from './src/store.js';
 import { cancel, isBusy, isUnwanted, keepTyped, markButtons, recordOf, refresh, shownText, toggle, translateMessage, translateOutgoing, whenChanged } from './src/messages.js';
 import { toggleFootnote } from './src/footnotes.js';
-import { HAT } from './src/mascot.js';
+import { placeIcons } from './src/icons.js';
 import { createInputButton, refreshInputButton, takeDraft } from './src/input.js';
 import { adopt } from './src/records.js';
 import { askAgain, createPanel, refreshCount, refreshPanel, runBulk } from './src/panel.js';
@@ -9,21 +9,10 @@ import { copy } from './src/parts.js';
 import { askRemove } from './src/vault.js';
 import { again, createCatcher, foldAll, followSheet, pressHat, pressMore, whenOutdated } from './src/sheet.js';
 
-const icon = (name, shape, title) => `<div class="mes_button nrt-extra ${name} fa-solid ${shape}" role="button" tabindex="0" title="${title}" aria-label="${title}" hidden></div>`;
-
-/** The hat translates and then unfolds the translation; the others appear once there is one. */
-const BUTTONS = `<div class="mes_button nrt-hat" role="button" tabindex="0" title="나랏말로 번역">${HAT}</div>${icon('nrt-view', 'fa-eye', '원문 보기')}${icon('nrt-again', 'fa-rotate-right', '다시 번역')}${icon('nrt-another', 'fa-table-columns', '하나 더 받아 고르기')}${icon('nrt-copy', 'fa-copy', '보이는 글 복사')}${icon('nrt-remove', 'fa-eraser', '번역 지우기')}`;
-
-function addButtons(root) {
-    for (const holder of root.querySelectorAll('.mes_buttons')) {
-        if (!holder.querySelector('.nrt-hat')) holder.insertAdjacentHTML('afterbegin', BUTTONS);
-    }
-}
-
 function markAll() {
     const { chat } = ctx();
     const root = document.getElementById('chat');
-    addButtons(root);
+    placeIcons(root);
     for (const element of root.querySelectorAll('.mes[mesid]')) {
         const message = chat[Number(element.getAttribute('mesid'))];
         if (message) markButtons(element, message);
@@ -143,7 +132,7 @@ function listen() {
 }
 
 ctx().eventSource.on(ctx().eventTypes.APP_READY, () => {
-    addButtons(document.getElementById('message_template') ?? document.createElement('div'));
+    placeIcons(document.getElementById('message_template') ?? document.createElement('div'));
     createPanel();
     createInputButton();
     createCatcher();

@@ -50,6 +50,8 @@
 .nrt-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0 12px; }
 .nrt-check { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0; min-height: 44px; cursor: pointer; text-align: left; }
 .nrt-check > span { flex: 1; min-width: 0; }
+.nrt-icon-name { display: flex; align-items: center; gap: 12px; }
+.nrt .nrt-icon-name > i { flex: none; width: 20px; margin: 0; font-size: 1em; text-align: center; }
 .nrt-group .nrt-check { min-height: 48px; padding: 6px 0; }
 .nrt-group .nrt-check + .nrt-check, .nrt-door + .nrt-door { border-top: 1px solid var(--nrt-line); }
 .nrt-group > :last-child:is(.nrt-check, .nrt-door) { margin-bottom: -6px; }
@@ -138,6 +140,7 @@ button.nrt-entry { cursor: pointer; }
 
 /* the sheet under a message */
 .mes_button.nrt-hat { display: inline-flex; align-items: center; }
+.extraMesButtons:has(.nrt-hat, .nrt-extra:not([hidden])) { flex-wrap: wrap; }
 .nrt-gat-sign { width: 1.15em; height: 1.15em; fill: currentColor; vertical-align: middle; }
 .nrt-hat.nrt-on, .nrt-view.nrt-on { color: #d98237; opacity: 1; }
 .nrt-hat:focus-visible, .nrt-extra:focus-visible { outline: 2px solid #d98237; outline-offset: 2px; }
@@ -192,10 +195,10 @@ button.nrt-entry { cursor: pointer; }
 @keyframes nrt-doze { 50% { opacity: .15; } }
 @media (prefers-reduced-motion: reduce) { .nrt-colt * { animation: none !important; } }
 @media (max-width: 700px) {
-    /* With all the icons out, a long name and its date keep their own line. */
-    .mes:has(.nrt-extra:not([hidden])) .ch_name { flex-wrap: wrap; }
-    .mes:has(.nrt-extra:not([hidden])) .ch_name > :first-child { flex: 1 1 auto; }
-    .mes:has(.nrt-extra:not([hidden])) .mes_buttons { margin-left: auto; }
+    /* With many icons in sight, a long name and its date keep their own line. */
+    .mes:has(.extraMesButtons.visible > .nrt-hat, .mes_buttons > .nrt-extra:not([hidden])) .ch_name { flex-wrap: wrap; }
+    .mes:has(.extraMesButtons.visible > .nrt-hat, .mes_buttons > .nrt-extra:not([hidden])) .ch_name > :first-child { flex: 1 1 auto; }
+    .mes:has(.extraMesButtons.visible > .nrt-hat, .mes_buttons > .nrt-extra:not([hidden])) .mes_buttons { margin-left: auto; }
     .nrt-pairs li { grid-template-columns: minmax(0, 1fr); }
     .nrt textarea.nrt-to { font-size: 16px; }
     .nrt-cell { padding: 8px; font-size: .94em; }
