@@ -84,7 +84,7 @@ export function showStatus(message, onCancel) {
         },
         /** @param {number} seconds until the busy model is asked again; 0 when that happens */
         wait(seconds) {
-            if (seconds) draw('run', `모델이 바빠요. ${seconds}초 뒤에 다시 해요`, '취소', onCancel);
+            if (seconds) draw('run', `잠깐 쉬었다가 ${seconds}초 뒤에 다시 해요`, '취소', onCancel);
             else run();
         },
         done(leftover, missed, spare) {

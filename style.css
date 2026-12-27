@@ -74,9 +74,15 @@
 .nrt-icon:hover { opacity: 1; }
 .nrt-work { margin: 0; }
 .nrt-work:empty { display: none; }
+.nrt-work:has(.nrt-progress) { flex-wrap: nowrap; }
+.nrt-page > .nrt-work:has(.nrt-progress) > .nrt-button { flex: none; white-space: nowrap; }
+.nrt-work > .nrt-progress { flex: 1; min-width: 0; }
+.nrt-trouble:not(:empty) { margin-top: 12px; }
+.nrt-trouble > :last-child { margin-bottom: 0; }
 .nrt-page > .nrt-work > .nrt-button:not(.nrt-main) { flex: 1; background: var(--nrt-card) !important; min-height: 46px; }
 
 .nrt-alert { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 0 0 12px; padding: 12px 14px; border-radius: 12px; background: var(--nrt-soft); line-height: 1.5; }
+.nrt-alert > span { min-width: 0; overflow-wrap: anywhere; }
 .nrt-top + .nrt-alert { margin: 10px 0 0; }
 .nrt-job { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
 .nrt [hidden], .nrt-hat[hidden], .nrt-extra[hidden] { display: none !important; }

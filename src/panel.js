@@ -7,7 +7,7 @@ import { paint, watchTheme } from './theme.js';
 import { refreshInputButton } from './input.js';
 import { HAT, mascot } from './mascot.js';
 import { ICONS, bringOut, outside } from './icons.js';
-import { bulkRunning, outdated, ownTurns, recordOf, showAll, stopBulk, translateAgain, translateAll, translated, untranslated } from './messages.js';
+import { bulkRunning, failed, outdated, ownTurns, recordOf, showAll, stopBulk, translateAgain, translateAll, translated, untranslated } from './messages.js';
 import { stripMarkers } from './footnotes.js';
 import { BOOKS, ORIGINS, OWN_NEEDED, SWEAR, TYPES, WORD_KINDS, canOpen, clearItems, currentCharacter, desk, draftOwn, editItem, openBook, removeItem, saveBook, scanAll } from './notebook.js';
 import { STYLE, button, dialog, escape, field, mainButton, modelChoices, options, pickMessages, pony, popup } from './parts.js';
@@ -92,7 +92,7 @@ const guide = () => `<section class="nrt-group nrt-guide"><h4>처음이세요? �
 function homePage() {
     const data = settings();
     return `${staleNote()}
-<div class="nrt-row nrt-work">${workRow()}</div>
+<div class="nrt-row nrt-work">${workRow()}</div><div class="nrt-trouble">${troubleNote()}</div>
 ${data.guide ? guide() : ''}
 ${group('번역할 모델', `${choice('data-set="profile" aria-label="번역할 모델"', translators(), data.profile)}
 ${hint(profiles().length ? '실리태번의 커넥션 프로필에 저장한 모델이 나와요. 채팅 모델과 달라도 돼요.' : '다른 모델도 고르고 싶으면, 실리태번 위쪽 플러그 아이콘의 ‘Connection Profiles’에 연결을 저장해 주세요. 그러면 여기에 나와요.')}`)}
@@ -282,6 +282,14 @@ function redraw() {
 }
 
 let counting = 0;
+/** Which messages could not be translated and why. They may be far up the chat, where nobody sees the line above them. */
+function troubleNote() {
+    if (!inChat() || bulkRunning()) return '';
+    const reasons = new Map();
+    for (const { id, why } of failed()) reasons.set(why, [...reasons.get(why) ?? [], id]);
+    return [...reasons].map(([why, ids]) => `<div class="nrt-alert"><span><b>${ids.length}개를 옮기지 못했어요 (${ids.slice(0, 8).map(id => `${id}번`).join(', ')}${ids.length > 8 ? ' 등' : ''})</b><br>${escape(why.slice(0, 160))}</span></div>`).join('');
+}
+
 /** Keeps the count right without redrawing the page. Many changes at once are counted once. */
 export function refreshCount() {
     clearTimeout(counting);
@@ -295,6 +303,8 @@ function recount() {
     const count = waiting('char');
     const row = root.querySelector('.nrt-work');
     if (row && !bulkRunning()) row.innerHTML = workRow(count);
+    const trouble = root.querySelector('.nrt-trouble');
+    if (trouble) trouble.innerHTML = troubleNote();
     const line = root.querySelector('.nrt-top small');
     if (line) line.textContent = headline(count);
 }
@@ -310,11 +320,18 @@ function go(next, from) {
 
 // ---- work
 
+const STOPPED = {
+    user: '중간에 멈췄어요.',
+    moved: '다른 채팅으로 옮겨서 멈췄어요.',
+    connection: '모델이 답을 주지 않아서 멈췄어요. 잠시 뒤에 다시 누르면 남은 것부터 이어서 옮겨요.',
+    refusals: '모델이 계속 옮기지 못해서 멈췄어요. 다른 모델로 바꿔 보세요.',
+};
+
 async function work(start) {
     if (!settings().enabled) return void toastr.info('나랏말이 꺼져 있어요.', '나랏말');
     if (bulkRunning()) return;
-    const running = start(({ done, failed, all }) => {
-        progress = `${done + failed + 1}/${all} 옮기는 중`;
+    const running = start(({ done, failed: lost, all, wait }) => {
+        progress = wait ? `${done}/${all} 옮김. 잠깐 쉬었다가 ${wait}초 뒤에 이어서 해요` : `${done + lost + 1}/${all} 옮기는 중`;
         const label = root?.querySelector('.nrt-progress');
         if (label) label.textContent = progress;
     });
@@ -322,8 +339,8 @@ async function work(start) {
     const total = await running;
     redraw();
     if (!total) return;
-    const words = `${total.done}개를 옮겼어요.${total.failed ? ` ${total.failed}개는 실패했어요.` : ''}${total.stopped ? ' 중간에 멈췄어요.' : ''}`;
-    if (total.failed) toastr.warning(words, '나랏말');
+    const words = `${total.done}개를 옮겼어요.${total.failed ? ` ${total.failed}개는 실패했어요.` : ''}${total.stopped ? ` ${STOPPED[total.stopped]}` : ''}`;
+    if (total.failed || total.stopped) toastr.warning(`${words}${total.failed ? ' 이유는 나랏말 설정의 ‘기본’에 있어요.' : ''}`, '나랏말', { timeOut: 10000 });
     else toastr.success(words, '나랏말');
 }
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { WAITS, calmer, helperProfile, request, spareProfile } from '../src/request.js';
+import { WAITS, askedWait, calmer, helperProfile, request, spareProfile } from '../src/request.js';
 
 const used = [];
 const sizes = [];
@@ -71,7 +71,7 @@ test('a busy model is asked again, an empty wallet is not, and cancelling ends t
     let answer;
     SillyTavern.getContext = () => ({ ...context(), ConnectionManagerRequestService: { getSupportedProfiles: () => [{ id: 'cheap', name: 'A' }], sendRequest: async () => { calls++; return answer(); } } });
     Object.assign(data, { profile: 'cheap', helper: '' });
-    const old = WAITS.splice(0, 2, .01, .01);
+    const old = WAITS.splice(0, WAITS.length, .01, .01);
     const busy = () => { throw new Error('Too Many Requests'); };
     const waits = [];
     answer = () => calls < 3 ? busy() : { content: 'warm' };
@@ -91,6 +91,57 @@ test('a busy model is asked again, an empty wallet is not, and cancelling ends t
     const stop = new AbortController();
     await assert.rejects(request([], stop.signal, 'cheap', { onWait: () => setTimeout(() => stop.abort(), 5) }), { name: 'AbortError' });
     WAITS.splice(0, 2, ...old);
+    SillyTavern.getContext = context;
+});
+
+test('a wait the service names is read, and a full minute is told from an empty wallet', async () => {
+    for (const [text, seconds] of [['Please retry in 32.5s.', 34], ['Please try again in 1m12s', 73], ['try again in 350ms', 2], ['retry in 5h3m', 18181], ['Too Many Requests', null]]) assert.equal(askedWait(text), seconds, text);
+    const context = SillyTavern.getContext;
+    let text;
+    SillyTavern.getContext = () => ({ ...context(), ConnectionManagerRequestService: { getSupportedProfiles: () => [{ id: 'cheap', name: 'A' }], sendRequest: async () => { throw new Error(text); } } });
+    Object.assign(data, { profile: 'cheap', helper: '' });
+    for (const [message, busy, blocked] of [
+        ['You exceeded your current quota, please check your plan and billing details. Please retry in 20.1s.', true, false],
+        ['You exceeded your current quota, please check your plan and billing details.', false, false],
+        ['quota exceeded. Please retry in 9h2m1s', false, false],
+        ['Failed to fetch', true, false],
+        ['API returned no candidate\nPrompt was blocked due to : PROHIBITED_CONTENT', false, true],
+    ]) {
+        text = message;
+        await assert.rejects(request([], undefined, 'cheap', { patient: false }), error => {
+            assert.deepEqual([error.busy, error.blocked], [busy, blocked], message);
+            return true;
+        });
+    }
+    SillyTavern.getContext = context;
+});
+
+test('a relay that dropped the line or ran out of keys is asked once more, and its address stays out of the message', async () => {
+    const context = SillyTavern.getContext;
+    const old = WAITS.splice(0, WAITS.length, .01, .01, .01);
+    let text;
+    let calls;
+    SillyTavern.getContext = () => ({ ...context(), ConnectionManagerRequestService: { getSupportedProfiles: () => [{ id: 'cheap', name: 'A' }], sendRequest: async () => { calls++; throw new Error('API request failed', { cause: new Error(text) }); } } });
+    Object.assign(data, { profile: 'cheap', helper: '' });
+    for (const [message, times, slow] of [
+        ['Invalid response body while trying to fetch https://relay.example/secret/v1/chat/completions: Premature close', 2, true],
+        ['Unexpected end of JSON input', 2, true],
+        ['Gateway Timeout', 2, true],
+        ['60초 동안 5번 돌려 봤지만 모든 키 · 지역이 막혔어요.', 2, true],
+        ['모든 키 · 지역이 429 예요 (Every key in every region returned 429). You exceeded your current quota, please check your plan and billing details.', 2, true],
+        ['Unknown error occurred', 4, false],
+        ['구글 인증에 실패했어요. 서비스 계정 JSON 이 맞는지 확인하세요.', 1, false],
+    ]) {
+        text = message;
+        calls = 0;
+        await assert.rejects(request([], undefined, 'cheap'), error => {
+            assert.equal(error.slow, slow, message);
+            assert.doesNotMatch(error.message, /relay\.example|secret/);
+            return true;
+        });
+        assert.equal(calls, times, message);
+    }
+    WAITS.splice(0, WAITS.length, ...old);
     SillyTavern.getContext = context;
 });
 

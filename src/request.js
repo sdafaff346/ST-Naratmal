@@ -23,6 +23,21 @@ export function spareProfile() {
 
 const abortError = () => Object.assign(new Error('취소했어요.'), { name: 'AbortError' });
 
+/** Seconds a service asks to wait ("retry in 32.5s", "try again in 1m12s"), or null when it does not say. */
+export function askedWait(text) {
+    const [, hours = 0, minutes = 0, value = 0, unit = ''] = text.match(/(?:retry|try again) (?:in|after) (?:(\d+)h)?\s*(?:(\d+)m(?!s))?\s*(?:([\d.]+)\s*(ms|s))?/i) ?? [];
+    const seconds = hours * 3600 + minutes * 60 + (parseFloat(value) || 0) / (unit.toLowerCase() === 'ms' ? 1000 : 1);
+    return seconds ? Math.ceil(seconds) + 1 : null;
+}
+
+/** A relay or gateway closed the line before the answer was complete, usually because the answer took too long. */
+const DROPPED = /premature close|unexpected end of json|gateway time-?out|\b(?:504|522|524)\b|relay stream error|socket hang up|econnreset|unexpected token '?</i;
+/** A relay that already went round all its keys and regions. */
+const RELAY_FULL = /모든 키 · 지역|every key in every region|구글 쪽 모델이 지금 붐벼요/i;
+
+/** The longest pause that is still waited for. */
+const PATIENCE = 90;
+
 function explain(error) {
     const seen = new Set();
     const messages = [];
@@ -31,15 +46,23 @@ function explain(error) {
         const text = typeof item === 'string' ? item : item.message ?? item.error?.message;
         if (text && !messages.some(old => old.includes(text))) messages.push(text);
     }
-    const detail = messages.filter(text => text !== 'API request failed').join(' / ') || '연결에서 응답을 받지 못했어요.';
+    // The address of a relay may hold its password; it has no place in a line that ends up on screenshots.
+    const detail = messages.filter(text => text !== 'API request failed').join(' / ').replace(/https?:\/\/\S+/g, '(주소)') || '연결에서 응답을 받지 못했어요.';
     const known = [
+        [/blocked|prohibited|content.?filter|no candidate|candidate text empty/i, '모델이 이 글의 내용을 막았어요. 다른 모델이나 예비 모델로 해 보세요.'],
+        [RELAY_FULL, '중계의 모든 키와 지역이 막혀 있어요. 잠시 뒤에 다시 하거나, 다른 모델로 바꿔 보세요.'],
+        [DROPPED, '답이 다 오기 전에 연결이 끊겼어요. 답이 오래 걸리면 중계가 끊기도 해요.'],
         [/\b429\b|too many requests|rate limit|quota/i, '요청이 너무 잦거나 사용 한도를 넘었어요.'],
         [/\b401\b|unauthorized|invalid api key/i, 'API 키가 맞지 않아요. 커넥션 프로필을 확인해 주세요.'],
-        [/failed to fetch|econnrefused|enotfound/i, '모델 서버에 연결하지 못했어요.'],
+        [/failed to fetch|load failed|networkerror|econnrefused|enotfound/i, '모델 서버에 연결하지 못했어요.'],
     ].find(([pattern]) => pattern.test(detail))?.[1];
-    // Worth another try in a moment; an empty wallet or a used-up day is not.
-    const busy = /\b(?:429|502|503|504|529)\b|too many requests|rate limit|overloaded|service unavailable|bad gateway/i.test(detail) && !/insufficient|billing|credit|balance|per day|daily|quota/i.test(detail);
-    return Object.assign(new Error(known ? `${known} (${detail.slice(0, 300)})` : detail.slice(0, 300)), { request: true, busy });
+    const after = askedWait(detail);
+    // Worth another try in a moment; an empty wallet or a used-up day is not. Google speaks of quota and billing even
+    // when only the minute is full, so a short wait it asks for counts more than those words.
+    const busy = after ? after <= PATIENCE : /per.?minute/i.test(detail) || DROPPED.test(detail) || RELAY_FULL.test(detail)
+        || (/\b(?:429|500|502|503|504|529)\b|too many requests|rate limit|overloaded|service unavailable|bad gateway|internal server error|failed to fetch|load failed|networkerror|response not ok|unknown error occurred/i.test(detail) && !/insufficient|billing|credit|balance|per day|daily|quota/i.test(detail));
+    // blocked: about this one text, not about the connection.
+    return Object.assign(new Error(known ? `${known} (${detail.slice(0, 300)})` : detail.slice(0, 300)), { request: true, busy, after, slow: DROPPED.test(detail) || RELAY_FULL.test(detail), brief: known, blocked: Boolean(known?.startsWith('모델이 이 글')) });
 }
 
 /** Room for a model that thinks before it answers: its thoughts use up the same allowance. */
@@ -109,8 +132,8 @@ function stopCurrent() {
     if (eventTypes?.GENERATION_STOPPED && !isGenerating?.()) eventSource.emit(eventTypes.GENERATION_STOPPED);
 }
 
-/** Seconds to wait before a busy model is asked again. */
-export const WAITS = [5, 15];
+/** Seconds to wait before a busy model is asked again, unless it names a time. Together they outlast a limit per minute. */
+export const WAITS = [5, 15, 45];
 
 function pause(seconds, signal) {
     return new Promise((resolve, reject) => {
@@ -135,9 +158,11 @@ export async function request(messages, signal, profile = settings().profile, { 
         try {
             return await call(messages, signal, profile, longer);
         } catch (error) {
-            if (!error.busy || !patient || turn >= WAITS.length) throw error;
-            onWait(WAITS[turn]);
-            await pause(WAITS[turn], signal);
+            // Whoever failed slowly has already done its own waiting, a minute or more each time.
+            if (!error.busy || !patient || turn >= (error.slow ? 1 : WAITS.length)) throw error;
+            const seconds = error.after ?? (error.slow ? WAITS[1] : WAITS[turn]);
+            onWait(seconds);
+            await pause(seconds, signal);
             onWait(0);
         }
     }
@@ -157,7 +182,7 @@ async function call(messages, signal, profile, longer) {
     let onAbort;
     const stop = new Promise((_, reject) => {
         timer = setTimeout(() => {
-            reject(Object.assign(new Error(`${seconds}초 동안 답이 없어서 멈췄어요.`), { request: true }));
+            reject(Object.assign(new Error(`${seconds}초 동안 답이 없어서 멈췄어요. 나랏말 설정의 ‘세부’에서 기다리는 시간을 늘릴 수 있어요.`), { request: true }));
             halt();
         }, seconds * 1000);
         onAbort = () => {

@@ -174,9 +174,20 @@ async function run(job, signal, status, profile) {
             return { ...await once(spare, true), spare: true };
         } catch (second) {
             if (second.name === 'AbortError') throw second;
-            throw new Error(`${error.message} 예비 모델도 실패했어요: ${second.message}`);
+            const { request, busy, slow, blocked } = second;
+            throw Object.assign(new Error(`${error.message} 예비 모델도 실패했어요: ${second.message}`), { request, busy, slow, blocked, brief: `${error.brief ?? error.message} 예비 모델도 실패했어요.` });
         }
     }
+}
+
+/** message object -> why its last try failed. */
+const failures = new WeakMap();
+export const failed = () => ctx().chat.filter(message => failures.has(message)).map(message => ({ id: ctx().chat.indexOf(message), why: failures.get(message).brief ?? failures.get(message).message }));
+
+/** Tells the list that is being worked through about pauses, too: the message itself may be far off the screen. */
+function statusFor(message, stop, onWait) {
+    const status = showStatus(message, stop);
+    return { ...status, wait: seconds => { status.wait(seconds); onWait?.(seconds); } };
 }
 
 /** One translation of a reply, with what it was made from. Nothing is stored here. */
@@ -186,7 +197,7 @@ const attempt = async (job, ...how) => ({ ...await run(job, ...how), ...basis(jo
  * Runs one job on a message. Returns 'done', 'skipped' or 'failed'.
  * @param {{force?: boolean, style?: string, quiet?: boolean, typed?: string}} options typed: what the user's own message should say from now on
  */
-export async function translateMessage(message, { force = false, style, quiet = false, typed } = {}) {
+export async function translateMessage(message, { force = false, style, quiet = false, typed, onWait } = {}) {
     const old = recordOf(message);
     if (!message?.mes?.trim() || message.is_system || (old && !force)) return 'skipped';
     const outgoing = old?.direction === 'out';
@@ -198,7 +209,8 @@ export async function translateMessage(message, { force = false, style, quiet = 
     const mine = { controller: new AbortController() };
     jobs.set(message, mine);
     const start = { chat: ctx().getCurrentChatId(), swipe: message.swipe_id, mes: message.mes };
-    const status = showStatus(message, () => mine.controller.abort());
+    const status = statusFor(message, () => mine.controller.abort(), onWait);
+    failures.delete(message);
     try {
         const result = await attempt(makeJob(message, source, target, outgoing, style), mine.controller.signal, status);
         // A newer request for the same message owns the result now.
@@ -246,6 +258,7 @@ export async function translateMessage(message, { force = false, style, quiet = 
             return 'skipped';
         }
         console.error('[나랏말]', error);
+        failures.set(message, error);
         status.fail(error.message, () => translateMessage(message, { force: true, style, typed }));
         return 'failed';
     } finally {
@@ -255,14 +268,15 @@ export async function translateMessage(message, { force = false, style, quiet = 
 }
 
 /** An older message of the user, turned into the language the AI reads. Returns like translateMessage. */
-export async function translateOwn(message, { quiet = false } = {}) {
+export async function translateOwn(message, { quiet = false, onWait } = {}) {
     const source = message?.mes;
     if (!source?.trim() || message.is_system || recordOf(message)) return 'skipped';
     jobs.get(message)?.controller.abort();
     const mine = { controller: new AbortController() };
     jobs.set(message, mine);
     const chat = ctx().getCurrentChatId();
-    const status = showStatus(message, () => mine.controller.abort());
+    const status = statusFor(message, () => mine.controller.abort(), onWait);
+    failures.delete(message);
     try {
         const result = await run(makeJob(message, source, languages().model, true), mine.controller.signal, status);
         if (jobs.get(message) !== mine) return 'skipped';
@@ -285,6 +299,7 @@ export async function translateOwn(message, { quiet = false } = {}) {
             return 'skipped';
         }
         console.error('[나랏말]', error);
+        failures.set(message, error);
         status.fail(error.message, () => translateOwn(message));
         return 'failed';
     } finally {
@@ -530,32 +545,50 @@ export function untranslated(who = 'char') {
     });
 }
 
-export const translateAll = (who, onProgress) => runList(untranslated(who), message => (direction(message) === 'out' ? translateOwn : translateMessage)(message, { quiet: true }), onProgress);
+export const translateAll = (who, onProgress) => runList(untranslated(who), (message, onWait) => (direction(message) === 'out' ? translateOwn : translateMessage)(message, { quiet: true, onWait }), onProgress);
 
 /** Translates chosen messages again, each in the style it had. */
-export const translateAgain = (messages, onProgress) => runList(messages, message => translateMessage(message, { force: true, quiet: true, style: recordOf(message)?.style }), onProgress);
+export const translateAgain = (messages, onProgress) => runList(messages, (message, onWait) => translateMessage(message, { force: true, quiet: true, style: recordOf(message)?.style, onWait }), onProgress);
 
 async function runList(list, work, onProgress) {
     if (bulk) return null;
     const run = bulk = { stopped: false, message: null };
     const chat = ctx().getCurrentChatId();
-    const total = { done: 0, failed: 0, all: list.length, stopped: false };
-    let streak = 0;
+    const total = { done: 0, failed: 0, all: list.length, stopped: '', wait: 0 };
+    let dead = 0;
+    let refusals = 0;
+    // Those that failed before go last, so that they cannot keep the others from their turn.
+    const queue = [...list.filter(message => !failures.has(message)), ...list.filter(message => failures.has(message))];
     try {
-        for (const message of list) {
-            if (run.stopped || ctx().getCurrentChatId() !== chat) break;
+        for (const message of queue) {
+            if (run.stopped) total.stopped = 'user';
+            else if (ctx().getCurrentChatId() !== chat) total.stopped = 'moved';
+            if (total.stopped) break;
             // Deleted while the ones before it were being translated.
             if (!ctx().chat.includes(message)) continue;
             run.message = message;
             onProgress(total);
-            const result = await work(message);
+            const result = await work(message, seconds => {
+                total.wait = seconds;
+                onProgress(total);
+            });
+            total.wait = 0;
             if (result === 'done') total.done++;
-            if (result === 'failed') total.failed++;
-            streak = result === 'failed' ? streak + 1 : 0;
-            // A dead connection should not burn through the whole chat.
-            if (streak >= 3) break;
+            if (result !== 'failed') {
+                dead = refusals = 0;
+                continue;
+            }
+            total.failed++;
+            const { request, busy, slow, blocked } = failures.get(message) ?? {};
+            // A text the model will not take says nothing about the next one; a dead connection does.
+            if (request && !blocked) dead++;
+            else refusals++;
+            // One long text that a relay dropped may be bad luck; the next one still gets its turn.
+            if ((busy && !slow) || dead >= 3) total.stopped = 'connection';
+            else if (refusals >= 8) total.stopped = 'refusals';
+            if (total.stopped) break;
         }
-        total.stopped = run.stopped || streak >= 3;
+        if (run.stopped) total.stopped = 'user';
         return total;
     } finally {
         bulk = null;
