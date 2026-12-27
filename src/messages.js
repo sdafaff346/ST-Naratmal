@@ -42,7 +42,7 @@ export function cancelAll() {
 
 function displayText(record) {
     const plain = Boolean(ctx().powerUserSettings?.encode_tags);
-    return record.direction === 'out' ? record.text : renderFootnotes(record.text, record.footnotes, settings().footnoteMode, plain);
+    return record.direction === 'out' ? record.text : renderFootnotes(record.text, record.footnotes, settings().footnotes === 'off' ? 'off' : settings().footnoteMode, plain);
 }
 
 function syncSwipe(message) {
@@ -99,13 +99,14 @@ function earlier(message, count) {
     return chat.slice(0, at < 0 ? chat.length : at).filter(item => !item.is_system && item.mes).slice(-count || chat.length).slice(0, count).map(item => {
         const record = recordOf(item);
         const lines = [`${item.name}: ${clean(item.mes)}`];
-        if (record) lines.push(`=> ${clean(stripMarkers(record.text))}`);
+        // A little is enough for names and levels; a long stiff translation would be imitated.
+        if (record) lines.push(`=> ${clean(stripMarkers(record.text)).slice(-500)}`);
         return lines.join('\n');
     }).join('\n\n');
 }
 
 export const KEEP = 3;
-const version = ({ text, footnotes, notes, scene, freedom, manual }) => ({ text, footnotes, notes, scene, freedom, manual });
+const version = ({ text, footnotes, notes, scene, style, manual }) => ({ text, footnotes, notes, scene, style, manual });
 
 /** Earlier translations of the same text, newest first. */
 export function pastOf(record, next) {
@@ -129,7 +130,7 @@ export async function forgetLevels() {
     await ctx().saveChat();
 }
 
-function makeJob(message, source, target, outgoing, freedom) {
+function makeJob(message, source, target, outgoing, style) {
     const options = settings();
     const scopes = resolveScopes(message);
     const context = earlier(message, options.contextCount);
@@ -144,14 +145,13 @@ function makeJob(message, source, target, outgoing, freedom) {
         speaker: message.name,
         user: ctx().name1,
         profile: scopes.bot,
-        freedom: freedom ?? options.freedom,
-        footnotes: outgoing || options.footnotes === 'off' || options.footnoteMode === 'off' ? '' : options.footnotes,
+        // The user's own words keep the strength they were written with.
+        style: outgoing ? 'natural' : style ?? options.style,
+        footnotes: outgoing || options.footnotes === 'off' ? '' : options.footnotes,
         notes: options.notes && !outgoing,
         scene,
         levels: scene ? levelsBefore(message) : [],
         corrections: options.learn && !outgoing ? corrections(incoming(ctx().chat)) : [],
-        humor: outgoing ? 'keep' : options.humor,
-        punch: options.punch && !outgoing,
         review: options.review && !outgoing,
         skipTags: options.skipTags.split(','),
         instructions: outgoing ? scopes.outInstructions : scopes.instructions,
@@ -165,9 +165,9 @@ function makeJob(message, source, target, outgoing, freedom) {
 
 /**
  * Runs one job on a message. Returns 'done', 'skipped' or 'failed'.
- * @param {{force?: boolean, freedom?: number, quiet?: boolean}} options
+ * @param {{force?: boolean, style?: string, quiet?: boolean}} options
  */
-export async function translateMessage(message, { force = false, freedom, quiet = false } = {}) {
+export async function translateMessage(message, { force = false, style, quiet = false } = {}) {
     const old = recordOf(message);
     if (!message?.mes?.trim() || message.is_system || (old && !force)) return 'skipped';
     const outgoing = old?.direction === 'out';
@@ -181,7 +181,7 @@ export async function translateMessage(message, { force = false, freedom, quiet 
     const start = { chat: ctx().getCurrentChatId(), swipe: message.swipe_id, mes: message.mes };
     const status = showStatus(message, () => mine.controller.abort());
     try {
-        const result = await translate(makeJob(message, source, target, outgoing, freedom), (messages, options) => request(messages, mine.controller.signal, undefined, options), step => status.step(step));
+        const result = await translate(makeJob(message, source, target, outgoing, style), (messages, options) => request(messages, mine.controller.signal, undefined, options), step => status.step(step));
         // A newer request for the same message owns the result now.
         if (jobs.get(message) !== mine) return 'skipped';
         if (result.nothing) {
@@ -199,7 +199,7 @@ export async function translateMessage(message, { force = false, freedom, quiet 
             if (message.swipes) message.swipes[message.swipe_id ?? 0] = message.mes;
             message.extra[KEY] = { ...old, hash: hash(message.mes) };
         } else {
-            const record = { direction: 'in', hash: hash(start.mes), text: result.text, footnotes: result.footnotes, notes: result.notes, scene: result.scene, leftover: result.leftover, freedom: freedom ?? settings().freedom, view: 'translated' };
+            const record = { direction: 'in', hash: hash(start.mes), text: result.text, footnotes: result.footnotes, notes: result.notes, scene: result.scene, leftover: result.leftover, style: style ?? settings().style, view: 'translated' };
             if (message.mes !== start.mes || message.swipe_id !== start.swipe) {
                 // Swiped away while waiting: keep the result with the swipe it belongs to.
                 status.close();
@@ -210,7 +210,7 @@ export async function translateMessage(message, { force = false, freedom, quiet 
                 }
                 await ctx().saveChat();
                 // Edited while waiting: the new text still needs its translation.
-                if (message.swipe_id === start.swipe && jobs.get(message) === mine) return await translateMessage(message, { freedom, quiet });
+                if (message.swipe_id === start.swipe && jobs.get(message) === mine) return await translateMessage(message, { style, quiet });
                 return 'skipped';
             }
             message.extra = message.extra ?? {};
@@ -227,7 +227,7 @@ export async function translateMessage(message, { force = false, freedom, quiet 
             return 'skipped';
         }
         console.error('[나랏말]', error);
-        status.fail(error.message, () => translateMessage(message, { force: true, freedom }));
+        status.fail(error.message, () => translateMessage(message, { force: true, style }));
         return 'failed';
     } finally {
         if (jobs.get(message) === mine) jobs.delete(message);

@@ -1,13 +1,13 @@
 // Backup file: settings, shared texts and everything kept per character. Chat data already lives in the chat file.
 // Connection profiles are left out because they belong to one SillyTavern installation.
 
-import { DEFAULTS, NUMBERS, SCOPE_TEXTS, characterScope, clamp, commonScope, settings } from './store.js';
+import { DEFAULTS, NUMBERS, SCOPE_TEXTS, STYLES, characterScope, clamp, commonScope, modernise, settings } from './store.js';
 import { newCard, sameCard } from './cards.js';
 import { newWord, sameWord } from './words.js';
 
 const APP = 'naratmal-backup';
 const APART = ['profile', 'helper', 'common', 'characters'];
-const CHOICES = { theme: ['auto', 'light', 'dark'], footnotes: ['off', 'few', 'many'], humor: ['keep', 'bold'], footnoteMode: ['tap', 'below', 'end', 'off'] };
+const CHOICES = { theme: ['auto', 'light', 'dark'], footnotes: ['off', 'few', 'many'], style: STYLES, pony: ['move', 'still', 'off'], footnoteMode: ['tap', 'below', 'end'] };
 const BOT = { origin: ['original', 'fan'], type: ['single', 'multi', 'sim', 'rpg'] };
 const isObject = value => value && typeof value === 'object' && !Array.isArray(value);
 
@@ -40,8 +40,9 @@ export function readBackup(text) {
     if (!isObject(data) || data.app !== APP) throw new Error('나랏말 백업 파일이 아니에요.');
     if (data.version !== 1) throw new Error('더 새로운 나랏말에서 만든 백업이에요. 나랏말을 먼저 업데이트해 주세요.');
     const general = {};
+    const old = modernise(isObject(data.settings) ? data.settings : {});
     for (const [key, value] of Object.entries(DEFAULTS)) {
-        const saved = data.settings?.[key];
+        const saved = old[key];
         if (APART.includes(key) || typeof saved !== typeof value || (CHOICES[key] && !CHOICES[key].includes(saved))) continue;
         general[key] = NUMBERS[key] ? clamp(key, saved) : saved;
     }

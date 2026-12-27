@@ -10,7 +10,7 @@ globalThis.SillyTavern = { getContext: () => ({ extensionSettings }) };
 
 function sample() {
     extensionSettings = {};
-    Object.assign(settings(), { freedom: 5, profile: 'secret-profile', helper: 'other-profile' });
+    Object.assign(settings(), { style: 'close', profile: 'secret-profile', helper: 'other-profile' });
     const scope = characterScope('mabel.png', true);
     scope.instruction = '짧게';
     scope.cards.push(newCard({ name: 'Mabel', level: '해요체', main: true }));
@@ -26,7 +26,7 @@ test('a backup survives a round trip and leaves the connection out', () => {
     const backup = readBackup(file);
     assert.deepEqual(countBackup(backup), { characters: 1, cards: 1, words: 1 });
     applyBackup(backup, true);
-    assert.equal(settings().freedom, 5);
+    assert.equal(settings().style, 'close');
     assert.equal(settings().profile, 'mine');
     const scope = characterScope('mabel.png');
     assert.deepEqual([scope.instruction, scope.cards[0].level, scope.cards[0].main, scope.words[0].target], ['짧게', '해요체', true, '밤의 화덕']);
@@ -39,13 +39,21 @@ test('adding keeps what is already there', () => {
     scope.cards.push(newCard({ name: 'mabel', level: '반말' }));
     applyBackup(backup, false);
     applyBackup(backup, false);
-    assert.equal(settings().freedom, 3);
+    assert.equal(settings().style, 'vivid');
     assert.deepEqual([scope.instruction, scope.cards.map(card => card.level), scope.words.length], ['내 지시문', ['반말'], 1]);
 });
 test('wrong and tampered files are refused or cleaned', () => {
     for (const text of ['', 'hello', '[]', '{"a":1}', '{"app":"naratmal-backup","version":2}']) assert.throws(() => readBackup(text));
-    const { general, characters } = readBackup('{"app":"naratmal-backup","version":1,"settings":{"freedom":99,"footnotes":"<b>","enabled":"yes","evil":1},"characters":{"__proto__":{"x":1},"a.png":{"cards":[null,{"name":""},{"name":"A","evil":1}],"words":"no","bot":{"origin":"<i>"}}}}');
-    assert.deepEqual(general, { freedom: 5 });
+    const { general, characters } = readBackup('{"app":"naratmal-backup","version":1,"settings":{"freedom":2,"maxTokens":9,"mascot":false,"footnotes":"<b>","enabled":"yes","evil":1},"characters":{"__proto__":{"x":1},"a.png":{"cards":[null,{"name":""},{"name":"A","evil":1}],"words":"no","bot":{"origin":"<i>"}}}}');
+    assert.deepEqual(general, { style: 'close', pony: 'off', maxTokens: 512 });
     assert.equal(characters.length, 1);
     assert.deepEqual([characters[0][1].cards.length, characters[0][1].cards[0].evil, characters[0][1].words, characters[0][1].bot.origin], [1, undefined, [], '']);
+});
+
+test('switches of older versions turn into the ones that replaced them', () => {
+    const from = old => { extensionSettings = { naratmal: old }; const { style, review, pony, footnotes, footnoteMode } = settings(); return [style, review, pony, footnotes, footnoteMode]; };
+    assert.deepEqual(from({ freedom: 3, humor: 'keep', punch: true, mascot: true, motion: false, footnotes: 'many', footnoteMode: 'off' }), ['natural', true, 'still', 'off', 'tap']);
+    assert.deepEqual(from({ freedom: 1, humor: 'bold' }), ['close', false, 'move', 'few', 'tap']);
+    assert.deepEqual(from({ freedom: 3 }), ['vivid', false, 'move', 'few', 'tap']);
+    assert.ok(!('freedom' in extensionSettings.naratmal));
 });

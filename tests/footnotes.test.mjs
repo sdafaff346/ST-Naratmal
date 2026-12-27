@@ -32,8 +32,8 @@ test('merged paragraphs are retried', async () => {
     await translate({ source: 'One.\n\nTwo.\n\nThree.\n\nFour.', target: 'Korean' }, async () => `<translation>${++calls === 1 ? '하나 둘 셋 넷.' : '하나.\n\n둘.\n\n셋.\n\n넷.'}</translation>`);
     assert.equal(calls, 2);
 });
-test('every closeness setting demands full detail', () => {
-    const prompts = [1, 2, 3, 4, 5].map(freedom => buildTranslation({ target: 'Korean', languages: ['en'], source: 'x', freedom })[0].content);
-    assert.equal(new Set(prompts).size, 5);
-    for (const prompt of prompts) assert.match(prompt, /At every setting, translate in full detail/);
+test('every style keeps the story first and has its own note', () => {
+    const prompts = ['close', 'natural', 'vivid'].map(style => buildTranslation({ target: 'Korean', languages: ['en'], source: 'x', style })[0].content);
+    assert.equal(new Set(prompts).size, 3);
+    for (const prompt of prompts) assert.match(prompt, /1\. Same story[\s\S]*2\. Same effect[\s\S]*Chosen style/);
 });

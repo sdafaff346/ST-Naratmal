@@ -122,6 +122,7 @@ function listen() {
         refreshPanel();
         refreshInputButton();
     });
+    for (const type of ['MESSAGE_DELETED', 'MESSAGE_SWIPE_DELETED']) if (eventTypes[type]) eventSource.on(eventTypes[type], markAll);
     if (eventTypes.MORE_MESSAGES_LOADED) eventSource.on(eventTypes.MORE_MESSAGES_LOADED, markAll);
     if (eventTypes.CHARACTER_RENAMED) eventSource.on(eventTypes.CHARACTER_RENAMED, renameCharacter);
     for (const type of ['CONNECTION_PROFILE_CREATED', 'CONNECTION_PROFILE_DELETED', 'CONNECTION_PROFILE_UPDATED', 'CONNECTION_PROFILE_LOADED']) {

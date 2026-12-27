@@ -96,8 +96,8 @@ test('Korean hints and refusals in another script', () => {
 });
 
 test('every translation carries the voice and humour rules, and the slang behind a joke is explained', () => {
-    const [system] = buildTranslation({ target: 'Korean', languages: ['en'], freedom: 1, source: 'Hi.', footnotes: 'off' });
-    assert.match(system.content, /Voice and humour/);
+    const [system] = buildTranslation({ target: 'Korean', languages: ['en'], source: 'Hi.', footnotes: 'off' });
+    assert.match(system.content, /A correct line that has gone flat is a mistranslation/);
     const terms = matchHints('Folded already? That bread is undefeated, shorty.', ['en']).map(([term]) => term);
     assert.deepEqual(terms.sort(), ['folded', 'shorty', 'undefeated']);
 });
@@ -114,29 +114,14 @@ test('names stand in for macros in the instructions', () => {
 });
 
 test('swearing is set per person and reaches the model only when chosen', () => {
-    const base = { target: 'Korean', languages: ['en'], freedom: 3, source: 'Hi.' };
+    const base = { target: 'Korean', languages: ['en'], source: 'Hi.' };
     const loud = newCard({ name: 'Mabel', swear: 'max', swearStyle: '짧게 툭툭' });
     const calm = newCard({ name: 'Theo', swear: 'bogus' });
     assert.equal(calm.swear, '');
-    const [system, user] = buildTranslation({ ...base, cards: [loud, calm], humor: 'bold' });
+    const [system, user] = buildTranslation({ ...base, cards: [loud, calm] });
     assert.match(user.content, /\[Mabel\]\nSwearing: swears very hard[^\n]*Style: 짧게 툭툭\n\n\[Theo\]\n?<?/);
-    assert.match(system.content, /Bold humour/);
-    assert.match(system.content, /overrides the rules about equal strength/);
-    const [plain] = buildTranslation({ ...base, cards: [calm], humor: 'keep' });
-    assert.doesNotMatch(plain.content, /Bold humour|overrides the rules about equal strength/);
+    assert.match(system.content, /A "Swearing" line/);
+    const [plain] = buildTranslation({ ...base, cards: [calm] });
+    assert.doesNotMatch(plain.content, /A "Swearing" line/);
     assert.doesNotMatch(describeCard({ name: 'Old card' }), /Swearing/);
-});
-
-test('the comedy pass runs after the review and is rolled back when it breaks something', async () => {
-    const job = { source: 'She had one job, {{user}}.', target: 'Korean', freedom: 3, review: true, punch: true };
-    const run = async last => {
-        const steps = [];
-        const replies = ['할 일이 있었다, ⟦0⟧.', '할 일은 하나였다, ⟦0⟧.', last];
-        const result = await translate(job, async () => `<translation>${replies.shift()}</translation>`, step => steps.push([step.step, step.pass ?? 0, step.passes]));
-        return [result.text, steps];
-    };
-    const [good, steps] = await run('할 일은 딱 하나, ⟦0⟧.');
-    assert.equal(good, '할 일은 딱 하나, {{user}}.');
-    assert.deepEqual(steps, [['translate', 0, 3], ['review', 1, 3], ['punch', 2, 3]]);
-    assert.equal((await run('이름이 사라진 번역문.'))[0], '할 일은 하나였다, {{user}}.');
 });

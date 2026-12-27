@@ -6,19 +6,19 @@ import { adoptForeign, applyRecords, clearForeign, countForeign, countRecords, m
 import { bulkRunning, forgetLevels, ownTurns, recordOf, removeTranslations, restore, saveEdit, showAll, stopBulk, translateAll, translateMessage, translated, untranslated } from './messages.js';
 import { CARD_FIELDS, cardNames, newCard, sameCard, useCharMacro, withNames } from './cards.js';
 import { newWord, sameWord } from './words.js';
-import { analyse, analyseUser, findWords, scan, scanMaterial } from './analysis.js';
+import { analyseUser, scan, scanMaterial } from './analysis.js';
 import { applyBackup, countBackup, makeBackup, readBackup } from './backup.js';
 import { profiles } from './request.js';
 import { mascot } from './mascot.js';
 import { stripMarkers } from './footnotes.js';
 
-const FREEDOM = {
-    1: ['말뜻 그대로', '원문의 표현과 문장 단위를 바짝 따라가요. 비유도 되도록 그대로 살려요.'],
-    2: ['말뜻에 가깝게', '원문을 따라가되, 어색하거나 오해할 곳만 풀어요.'],
-    3: ['균형', '내용과 말맛을 지키면서 한국어답게 문장을 다시 짜요.'],
-    4: ['의역에 가깝게', '자연스러움을 먼저 봐요. 비유도 통하는 표현으로 바꿔요.'],
-    5: ['과감한 의역', '한국 작가가 처음부터 쓴 것처럼 옮겨요. 문장 모양이 많이 달라질 수 있어요.'],
+const STYLE = {
+    close: ['원문에 가깝게', '비유와 문장 모양을 되도록 살려요. 농담은 그래도 웃겨야 해요.'],
+    natural: ['자연스럽게', '한국 소설처럼 읽히게 옮겨요. 웃음과 감정의 세기는 원문만큼이에요.'],
+    vivid: ['재밌고 생생하게', '웃기거나 으스대거나 화내는 대목을 더 과감하게 옮겨요. 조용한 장면은 그대로 둬요.'],
 };
+const styleNames = Object.fromEntries(Object.entries(STYLE).map(([key, [label]]) => [key, label]));
+const pony = state => settings().pony === 'off' ? '' : mascot(state, settings().pony === 'move');
 const ORIGINS = { '': '정하지 않음', original: '1차 창작', fan: '2차 창작' };
 const TYPES = { '': '정하지 않음', single: '1인봇', multi: '다인봇', sim: '시뮬레이션봇', rpg: 'RPG봇' };
 const FIELD_UI = {
@@ -41,7 +41,7 @@ const TEXTS = {
     instruction: ['답변 번역 지시문', '예: 지문은 “-다”로 끝내 줘.', 4],
     outInstruction: ['내 글 번역 지시문', '내가 쓴 한국어를 AI에게 보낼 때 써요.', 3],
     banned: ['금지어', '번역에 쓰면 안 되는 말을 한 줄에 하나씩', 3],
-    dictionary: ['표기 사전', '한 줄에 하나씩. 예: Night Oven = 밤의 화덕', 3],
+    dictionary: ['예전 표기 사전', '사전 탭으로 합쳤어요. 여기 적어 둔 것은 비울 때까지 계속 써요.', 3],
 };
 
 let root;
@@ -63,7 +63,7 @@ const choice = (key, label, map, hint = '') => `<label class="nrt-choice"><span>
 const number = (key, min, max) => `<input class="text_pole" type="number" data-set="${key}" min="${min}" max="${max}" value="${settings()[key]}">`;
 const segments = (name, map, value) => `<div class="nrt-segments nrt-by-${name}" role="group">${Object.entries(map).map(([key, label]) => `<button type="button" data-${name}="${key}" aria-pressed="${key === value}">${label}</button>`).join('')}</div>`;
 const button = (action, label, extra = '') => `<button type="button" class="nrt-button" data-act="${action}" ${extra}>${label}</button>`;
-const empty = words => `<div class="nrt-empty">${settings().mascot ? mascot('idle', settings().motion) : ''}<p>${words}</p></div>`;
+const empty = words => `<div class="nrt-empty">${pony('idle')}<p>${words}</p></div>`;
 
 function currentCharacter() {
     const members = chatCharacters();
@@ -133,16 +133,12 @@ function basePage() {
     };
     return `${chatLanguages()}
 ${choice('profile', '번역할 모델', models({ '': '지금 연결된 모델' }, data.profile), list.length ? '커넥션 프로필에서 골라요. API 키는 나랏말에 저장하지 않아요.' : '커넥션 프로필을 만들면 채팅과 다른 모델로 번역할 수 있어요.')}
-${choice('helper', '도우미 모델', models({ '': '번역할 모델과 같게', current: '지금 연결된 모델' }, data.helper), '말씨 초안, 새 인물 찾기, 봇 종류 물어보기, 사전 초안, AI 스캔에 써요.')}
+${choice('helper', '도우미 모델', models({ '': '번역할 모델과 같게', current: '지금 연결된 모델' }, data.helper), 'AI 스캔과 내 말씨 만들기에 써요.')}
 ${check('autoIn', '답변이 오면 자동으로 번역', '꺼도 메시지의 번역 버튼으로 쓸 수 있어요.')}
 ${check('autoOut', '보낼 때 내 글도 자동으로 번역', '꺼도 입력창 옆 번역 버튼으로 미리 옮겨 볼 수 있어요. 화면에는 내가 쓴 글이 남아요.')}
-<div class="nrt-freedom"><div class="nrt-between" id="nrt-freedom-label"><span>번역 방식</span><b>${FREEDOM[data.freedom][0]}</b></div>
-<input type="range" min="1" max="5" step="1" value="${data.freedom}" style="--nrt-at:${(data.freedom - 1) * 25}%" data-set="freedom" aria-labelledby="nrt-freedom-label" aria-valuetext="${FREEDOM[data.freedom][0]}">
-<div class="nrt-ends"><span>말뜻 그대로</span><span>의역</span></div>
-<small>${FREEDOM[data.freedom][1]} 어느 쪽을 골라도 빠뜨리거나 줄이지 않고 세세하게 옮겨요.</small></div>
-${choice('humor', '농담과 허세', { bold: '더 웃기고 세게', keep: '원문만큼' }, '웃기거나 으스대거나 화내는 대목에만 써요. 욕 강도는 인물 탭의 말씨에서 한 명씩 정해요.')}
+${choice('style', '번역 방식', styleNames, `${STYLE[data.style][1]} 빠뜨리거나 줄이지 않는 것은 모두 같아요.`)}
 ${choice('footnotes', '역주', { off: '달지 않기', few: '꼭 필요할 때만', many: '자세히' }, '모르면 이해하기 어려운 말장난이나 문화를 짧게 풀어 줘요.')}
-${data.footnotes === 'off' ? '' : choice('footnoteMode', '역주 보는 방법', { tap: '번호를 누르면 보기', below: '문단 바로 아래', end: '글 맨 아래에 접기', off: '숨기기' })}
+${data.footnotes === 'off' ? '' : choice('footnoteMode', '역주 보는 방법', { tap: '번호를 누르면 보기', below: '문단 바로 아래', end: '글 맨 아래에 접기' })}
 <section><h4>한꺼번에 번역</h4>
 <div class="nrt-row nrt-bulk">${bulkRow()}</div>
 <p class="nrt-hint">아직 번역하지 않은 글만 옮겨요. 내가 한국어로 쓴 글은 화면에 그대로 있고, AI가 읽는 글이 이 채팅의 언어로 바뀌어요.</p></section>`;
@@ -156,7 +152,7 @@ function textPage() {
     return `${segments('text', { common: '공통', character: '캐릭터별', chat: '채팅별' }, textScope)}
 <p class="nrt-hint">${hints[textScope]} 금지어는 세 곳에 적은 것을 모두 합쳐서 지켜요.</p>
 ${textScope === 'character' ? memberPicker() : ''}
-${blocked ? empty('채팅을 열면 여기에 적을 수 있어요.') : Object.entries(TEXTS).map(([key, [label, hint, rows]]) => field(label, `<textarea class="text_pole" rows="${rows}" data-text="${key}" placeholder="${escape(hint)}">${escape(scope[key])}</textarea>`)).join('')}`;
+${blocked ? empty('채팅을 열면 여기에 적을 수 있어요.') : Object.entries(TEXTS).filter(([key]) => key !== 'dictionary' || scope.dictionary.trim()).map(([key, [label, hint, rows]]) => field(label, `<textarea class="text_pole" rows="${rows}" data-text="${key}" placeholder="${escape(hint)}">${escape(scope[key])}</textarea>`)).join('')}`;
 }
 
 function listRow(kind, item, title, badges, line) {
@@ -167,7 +163,7 @@ function listRow(kind, item, title, badges, line) {
 }
 
 function cardList(cards) {
-    if (!cards.length) return empty(cardScope === 'chat' ? '이 채팅에만 쓸 말씨가 없어요.' : '아직 적어 둔 말씨가 없어요. 직접 쓰거나 AI에게 초안을 맡겨 보세요.');
+    if (!cards.length) return empty(cardScope === 'chat' ? '이 채팅에만 쓸 말씨가 없어요.' : '아직 적어 둔 말씨가 없어요. 직접 쓰거나 AI 스캔으로 찾아 보세요.');
     return `<ul class="nrt-cards">${cards.map(card => listRow('card', card, card.koName || card.name, `${card.main ? '<i>주인공</i>' : ''}${card.check ? '<i class="nrt-warn">원작 확인 필요</i>' : ''}${card.swear ? `<i>욕 ${SWEAR[card.swear].replace(/^욕 /, '')}</i>` : ''}`, card.level || card.tone || '말투를 적어 주세요')).join('')}</ul>`;
 }
 
@@ -179,7 +175,7 @@ function ownButton() {
     return button('ai-me', count < OWN_NEEDED ? `내 말씨 (내 글 ${count}/${OWN_NEEDED})` : '내 말씨 만들기', job || count < OWN_NEEDED ? 'disabled' : '');
 }
 
-const jobRow = () => `<div class="nrt-job" role="status" ${job ? '' : 'hidden'}>${settings().mascot ? mascot('run', settings().motion) : ''}<span>${job?.note ?? '자료를 읽는 중이에요'}</span>${button('ai-stop', '취소')}</div>`;
+const jobRow = () => `<div class="nrt-job" role="status" ${job ? '' : 'hidden'}>${pony('run')}<span>${job?.note ?? '자료를 읽는 중이에요'}</span>${button('ai-stop', '취소')}</div>`;
 
 const scanRow = busy => `<div class="nrt-row">${button('ai-scan', '말씨와 낱말 AI 스캔', busy).replace('nrt-button', 'nrt-button nrt-main')}</div>`;
 
@@ -192,10 +188,9 @@ function wordsPage() {
 ${segments('cards', { character: '이 캐릭터', chat: '이 채팅만' }, cardScope)}
 ${freshSwitch('words', '사전')}
 ${words.length ? `<ul class="nrt-cards">${words.map(word => listRow('word', word, word.target, word.kind ? `<i>${WORD_KINDS[word.kind]}</i>` : '', [word.source, word.note].filter(Boolean).join(' · '))).join('')}</ul>`
-        : empty(cardScope === 'chat' ? '이 채팅에만 쓸 낱말이 없어요.' : '사전이 비어 있어요. 직접 쓰거나 AI에게 초안을 맡겨 보세요.')}
+        : empty(cardScope === 'chat' ? '이 채팅에만 쓸 낱말이 없어요.' : '사전이 비어 있어요. 직접 쓰거나 AI 스캔으로 찾아 보세요.')}
 ${scanRow(busy)}
-<div class="nrt-row">${button('word-new', '직접 쓰기', busy)}${button('ai-words', 'AI 초안', busy)}${words.length ? button('word-clear', '모두 비우기', busy) : ''}</div>
-<p class="nrt-hint">AI 초안을 누르면 캐릭터 설명과 최근 대화가 도우미 모델로 한 번 전송돼요. 저장을 누르기 전에는 바뀌지 않아요. 지시문 탭의 표기 사전과 겹치면 여기 적은 말을 따라요.</p>
+<div class="nrt-row">${button('word-new', '직접 쓰기', busy)}${words.length ? button('word-clear', '모두 비우기', busy) : ''}</div>
 ${jobRow()}`;
 }
 
@@ -209,16 +204,15 @@ function peoplePage() {
 <section><h4>봇 종류</h4>
 <div class="nrt-pair">${field('창작 구분', `<select class="text_pole" data-bot="origin">${options(ORIGINS, bot.origin)}</select>`, '원작이 있으면 2차')}${field('봇 구성', `<select class="text_pole" data-bot="type">${options(TYPES, bot.type)}</select>`)}</div>
 ${bot.origin === 'fan' ? field('원작 이름', `<input class="text_pole" data-bot="work" value="${escape(bot.work)}" placeholder="작품 제목">`, '원작의 공식 이름 표기와 말투를 참고해요.') : ''}
-<div class="nrt-row">${button('ai-profile', 'AI에게 물어보기', busy)}</div></section>
+<p class="nrt-hint">비워 두면 AI 스캔이 알아보고 물어봐요.</p></section>
 <section><h4>말씨</h4>
 ${segments('cards', { character: '이 캐릭터', chat: '이 채팅만' }, cardScope)}
 ${freshSwitch('cards', '말씨')}
 ${cardList(cards)}
 ${scanRow(busy)}
-<div class="nrt-row">${button('card-new', '직접 쓰기', busy)}${button('ai-cards', 'AI 초안', busy)}${button('ai-people', '새 인물 찾기', busy)}${ownButton()}${cards.length ? button('card-clear', '모두 비우기', busy) : ''}</div>
+<div class="nrt-row">${button('card-new', '직접 쓰기', busy)}${ownButton()}${cards.length ? button('card-clear', '모두 비우기', busy) : ''}</div>
 <p class="nrt-hint">말씨를 누르면 그 인물의 욕 강도와 스타일도 고를 수 있어요.</p>
 <p class="nrt-hint">내 말씨는 이 채팅에 내 글이 4개 쌓이면 만들 수 있고, 내 글을 번역할 때 써요.</p>
-<p class="nrt-hint">AI 버튼을 누르면 캐릭터 설명과 최근 대화가 도우미 모델로 한 번 전송돼요. 저장을 누르기 전에는 바뀌지 않아요.</p>
 ${jobRow()}</section>`;
 }
 
@@ -239,15 +233,17 @@ function recordsSection() {
 function morePage() {
     return `${choice('theme', '화면 색', { auto: '실리태번 테마에 맞추기', light: '밝게', dark: '어둡게' }, '테마에 맞추면 배경을 보고 잘 읽히는 글자색을 골라요.')}
 <div class="nrt-pair nrt-next">${field('AI에게 보낼 언어 (기본)', languagePick('data-set="model"', settings().model).replace('nrt-value', 'text_pole'), '채팅마다 따로 고르려면 번역 탭에서 정해요.')}${field('내가 읽을 언어 (기본)', languagePick('data-set="target"', settings().target).replace('nrt-value', 'text_pole'), '원문 언어는 알아서 알아봐요.')}</div>
-${check('notes', '속뜻 풀이 남기기', '슬랭과 관용구를 먼저 풀이하고 옮겨요. 비교 화면에서 볼 수 있어요.')}
-${check('scene', '말높이 이어 가기', '누가 누구에게 존댓말이나 반말을 쓰는지 먼저 적고 옮겨요. 다음 답변에서도 그대로 이어 가요.')}
+${check('review', '한 번 더 다듬기', '밋밋해진 농담, 사라진 말투, 번역투와 빠진 곳을 고쳐요. 시간과 비용이 약 두 배예요.')}
+${choice('pony', '망아지', { move: '움직이게', still: '가만히', off: '숨기기' })}
+<details class="nrt-more"><summary>세부 설정</summary>
+<p class="nrt-hint">보통은 그대로 두면 돼요.</p>
+${check('notes', '속뜻 풀이 남기기', '농담과 슬랭이 왜 통하는지 먼저 풀이하고 옮겨요. 비교 화면에서 볼 수 있어요.')}
+${check('scene', '말높이 이어 가기', '누가 누구에게 존댓말이나 반말을 쓰는지 다음 답변에서도 이어 가요.')}
 ${check('learn', '내가 고친 번역에서 배우기', '비교 화면에서 고친 문장을 이 채팅의 다음 번역에 참고해요.')}
-${check('review', '한 번 더 다듬기', '번역투와 빠진 곳을 다시 살펴요. 시간과 비용이 약 두 배예요.')}
-${check('punch', '재미 다듬기', '밋밋해진 농담과 서술만 골라 한 번 더 고쳐요. 요청이 한 번 늘어요.')}
 ${field('함께 읽을 앞 대화 수', number('contextCount', 0, 10), '많을수록 문맥을 잘 알지만 비용이 늘어요.')}
 <div class="nrt-pair">${field('응답 길이 (토큰)', number('maxTokens', 512, 65536), '모델이 생각하는 길이도 여기서 빠져요. 끊기면 알아서 늘려 다시 받아요.')}${field('기다리는 시간 (초)', number('timeout', 20, 900))}</div>
 ${field('건드리지 않을 태그', `<input class="text_pole" data-set="skipTags" value="${escape(settings().skipTags)}" placeholder="예: status, memo">`, '이 태그 안의 글은 번역하지 않아요. 쉼표로 나눠요.')}
-${check('mascot', '망아지 보이기')}${check('motion', '망아지 움직이기')}
+</details>
 ${recordsSection()}
 <section><h4>백업</h4>
 <p class="nrt-hint">설정, 지시문, 말씨, 사전을 파일 하나로 받아요. API 연결은 들어가지 않고, 채팅별로 적은 것은 그 채팅 파일에 이미 들어 있어요.</p>
@@ -273,10 +269,10 @@ const PAGES = { base: basePage, text: textPage, people: peoplePage, words: words
 export function refreshPanel() {
     if (!root) return;
     const data = settings();
-    data.freedom = Math.min(5, Math.max(1, Math.round(data.freedom) || 3));
-    root.querySelector('.nrt-face-small').innerHTML = data.mascot ? mascot('calm', false) : '';
+    if (!STYLE[data.style]) data.style = 'vivid';
+    root.querySelector('.nrt-face-small').innerHTML = data.pony === 'off' ? '' : mascot('calm', false);
     root.querySelector('.nrt-content').innerHTML = `
-<div class="nrt-top">${data.mascot ? mascot(data.enabled ? 'calm' : 'idle', data.motion) : ''}${check('enabled', `<b>나랏말</b><i class="nrt-version">${version}</i>`, headline())}</div>
+<div class="nrt-top">${pony(data.enabled ? 'calm' : 'idle')}${check('enabled', `<b>나랏말</b><i class="nrt-version">${version}</i>`, headline())}</div>
 ${warning()}
 ${segments('tab', { base: '번역', text: '지시문', people: '인물', words: '사전', more: '더보기' }, tab)}
 <div class="nrt-page">${PAGES[tab]()}</div>`;
@@ -379,9 +375,10 @@ async function clearItems(kind) {
  * Drafts are only stored after the user has looked at them. Existing entries start unticked.
  * @param {{kind: 'card'|'word', drafts: object[], items: object[]}[]} groups
  */
-async function reviewDraft(groups, commit, note = '') {
-    const only = groups.length === 1 ? groups[0] : null;
+async function reviewDraft(groups, commit, note = '', bot = null) {
+    const only = groups.length === 1 && !bot ? groups[0] : null;
     const element = dialog(`<h3>AI가 쓴 초안</h3>${note ? `<p class="nrt-hint">${escape(note)}</p>` : ''}<p class="nrt-hint">쓸 ${only ? LISTS[only.kind].noun : '것'}만 골라 주세요. 이름을 누르면 고칠 수 있어요.</p>
+${bot ? `<label class="nrt-pick"><input type="checkbox" data-bot-use checked><span>봇 종류: ${escape(bot.label)}</span></label>` : ''}
 ${groups.map(({ kind, drafts, items }, at) => `<section data-group="${at}">${only ? '' : `<h4>${LISTS[kind].noun} ${drafts.length}개</h4>`}${drafts.map((draft, index) => {
         const list = LISTS[kind];
         const exists = items.some(old => list.same(old, draft));
@@ -392,6 +389,8 @@ ${groups.map(({ kind, drafts, items }, at) => `<section data-group="${at}">${onl
     const missing = () => chosenOnes().map(({ kind, item }) => LISTS[kind].missing(readForm(item))).find(Boolean) ?? '';
     if (!await popup(element, only ? `고른 ${LISTS[only.kind].noun} 저장` : '고른 것 저장', checked(missing)).show()) return;
     const count = {};
+    const useBot = Boolean(element.querySelector('[data-bot-use]')?.checked);
+    if (useBot) bot.save();
     for (const { kind, drafts, items, item } of chosenOnes()) {
         const list = LISTS[kind];
         const entry = list.make({ ...drafts[Number(item.dataset.index)], ...readForm(item) });
@@ -403,7 +402,7 @@ ${groups.map(({ kind, drafts, items }, at) => `<section data-group="${at}">${onl
         count[list.noun] = (count[list.noun] ?? 0) + 1;
     }
     await commit();
-    const words = Object.entries(count).map(([noun, value]) => `${noun} ${value}개`).join(', ');
+    const words = [useBot && '봇 종류', ...Object.entries(count).map(([noun, value]) => `${noun} ${value}개`)].filter(Boolean).join(', ');
     if (words) toastr.success(`${words}를 저장했어요.`, '나랏말');
 }
 
@@ -458,12 +457,18 @@ ${field('저장할 곳', `<select class="text_pole" data-place>${options({ chara
         const single = !ctx().groupId && (characterScope(character.avatar).bot.type || found.type) === 'single';
         const cards = single && !known.some(hero) && found.cards.some(card => card.main || hero(card)) ? useCharMacro(found.cards, character.name) : found.cards;
         const groups = [{ kind: 'card', drafts: cards, items: scope.cards }, { kind: 'word', drafts: found.words, items: scope.words }].filter(group => group.drafts.length);
-        if (!groups.length) return void toastr.info('새로 찾은 말씨나 낱말이 없어요.', '나랏말');
+        const own = characterScope(character.avatar, true).bot;
+        const unset = !own.origin && !own.type && (found.origin || found.type);
+        const bot = unset ? {
+            label: `${[ORIGINS[found.origin], TYPES[found.type]].filter((label, index) => [found.origin, found.type][index]).join(' · ')}${found.work ? ` (${found.work})` : ''}`,
+            save: () => { Object.assign(own, { origin: found.origin, type: found.type, work: found.work }); saveSettings(); },
+        } : null;
+        if (!groups.length && !bot) return void toastr.info('새로 찾은 말씨나 낱말이 없어요.', '나랏말');
         await reviewDraft(groups, async () => {
             if (where !== 'chat') saveSettings();
             else if (ctx().getCurrentChatId() === chat) await saveChatScope();
             else throw new Error('그 사이 다른 채팅으로 옮겨서 저장하지 못했어요.');
-        }, found.failed ? `중간에 멈춰서 앞부분에서 찾은 것만 보여요. ${found.failed}` : '');
+        }, found.failed ? `중간에 멈춰서 앞부분에서 찾은 것만 보여요. ${found.failed}` : '', bot);
     } catch (error) {
         if (error.name !== 'AbortError') toastr.error(error.message, '스캔 실패', { escapeHtml: true });
     } finally {
@@ -472,46 +477,24 @@ ${field('저장할 곳', `<select class="text_pole" data-place>${options({ chara
     }
 }
 
-async function askAi(mode) {
-    const character = currentCharacter();
-    if (!character || job) return;
+/** The user's own voice note, from what they wrote in this chat. */
+async function draftOwn() {
+    if (!currentCharacter() || job) return;
     const chat = ctx().getCurrentChatId();
     const where = cardScope;
-    const scope = scopeForCards(true);
-    const both = key => [...(where === 'chat' && chatScope().fresh[key] ? [] : characterScope(character.avatar)[key]), ...chatScope()[key]];
-    const known = both('cards').map(named);
+    const { cards } = scopeForCards(true);
     const mine = job = new AbortController();
     refreshPanel();
     try {
-        const result = mode === 'words'
-            ? { words: await findWords(character.avatar, both('words'), languages().target, mine.signal) }
-            : mode === 'me' ? { cards: await analyseUser(ownTurns(), languages().target, mine.signal) }
-                : await analyse(character.avatar, mode, known, languages().target, mine.signal);
+        const drafts = await analyseUser(ownTurns(), languages().target, mine.signal);
         job = null;
         redraw('people', 'words');
-        if (mode === 'profile') {
-            const words = `${ORIGINS[result.origin]} · ${TYPES[result.type]}${result.work ? `\n원작: ${result.work}` : ''}\n\n${result.reason}`;
-            const element = dialog(`<h3>AI는 이렇게 봤어요</h3><p class="nrt-pre">${escape(words)}</p>`);
-            if (!await popup(element, '이대로 쓰기', { wide: false }).show()) return;
-            Object.assign(characterScope(character.avatar, true).bot, { origin: result.origin, type: result.type, work: result.work });
-            saveSettings();
-        } else {
-            const kind = mode === 'words' ? 'word' : 'card';
-            const drafts = mode === 'words' ? result.words : mode === 'people' ? result.cards.filter(card => !known.some(old => sameCard(old, named(card)))) : result.cards;
-            const type = ctx().groupId ? 'multi' : characterScope(character.avatar).bot.type || result.type;
-            const ready = kind === 'word' || mode === 'me' ? drafts
-                : type !== 'single' ? drafts.map(card => withNames(card, character.name, '{{user}}'))
-                    : mode === 'cards' && drafts.length ? useCharMacro(drafts, character.name) : drafts;
-            if (!drafts.length) {
-                toastr.info({ words: '사전에 새로 넣을 낱말이 없어요.', people: '새로 나온 인물이 없어요.', me: '내 글에서 말씨를 찾지 못했어요.' }[mode] ?? 'AI가 인물을 찾지 못했어요.', '나랏말');
-                return;
-            }
-            await reviewDraft([{ kind, drafts: ready, items: scope[LISTS[kind].key] }], async () => {
-                if (where !== 'chat') saveSettings();
-                else if (ctx().getCurrentChatId() === chat) await saveChatScope();
-                else throw new Error('그 사이 다른 채팅으로 옮겨서 저장하지 못했어요.');
-            });
-        }
+        if (!drafts.length) return void toastr.info('내 글에서 말씨를 찾지 못했어요.', '나랏말');
+        await reviewDraft([{ kind: 'card', drafts, items: cards }], async () => {
+            if (where !== 'chat') saveSettings();
+            else if (ctx().getCurrentChatId() === chat) await saveChatScope();
+            else throw new Error('그 사이 다른 채팅으로 옮겨서 저장하지 못했어요.');
+        });
     } catch (error) {
         if (error.name !== 'AbortError') toastr.error(error.message, '나랏말', { escapeHtml: true });
     } finally {
@@ -553,12 +536,12 @@ ${list('말높이', record.scene?.map(item => `<b>${escape(item.pair)}</b>: ${es
 ${record.scene?.length ? '<div class="nrt-row nrt-levels"><button type="button" class="nrt-button">이 채팅의 말높이 기억 지우기</button></div>' : ''}
 ${list('역주', record.footnotes?.map((note, index) => `${index + 1}. ${escape(note)}`))}
 ${record.past?.length ? `<section><h4>이전 번역</h4>${record.past.map((item, index) => `<details class="nrt-draft"><summary>${escape(stripMarkers(item.text).replace(/\s+/g, ' ').replace(/^(.{40}).+/, '$1…'))}${item.manual ? '<i>직접 고침</i>' : ''}</summary><p class="nrt-pre">${escape(stripMarkers(item.text))}</p><button type="button" class="nrt-button" data-past="${index}">이 번역으로 되돌리기</button></details>`).join('')}</section>` : ''}
-${outgoing ? '' : `<div class="nrt-row nrt-retry"><select class="text_pole" aria-label="번역 방식">${options(Object.fromEntries(Object.entries(FREEDOM).map(([key, [label]]) => [key, label])), String(record.freedom ?? settings().freedom))}</select><button type="button" class="nrt-button">이 방식으로 다시 번역</button></div>`}`);
+${outgoing ? '' : `<div class="nrt-row nrt-retry"><select class="text_pole" aria-label="번역 방식">${options(styleNames, record.style ?? settings().style)}</select><button type="button" class="nrt-button">이 방식으로 다시 번역</button></div>`}`);
     const box = popup(element, outgoing ? '닫기' : '저장', { large: true });
     element.querySelector('.nrt-retry button')?.addEventListener('click', async () => {
-        const freedom = Number(element.querySelector('.nrt-retry select').value);
+        const style = element.querySelector('.nrt-retry select').value;
         await box.completeCancelled();
-        translateMessage(message, { force: true, freedom });
+        translateMessage(message, { force: true, style });
     });
     element.querySelector('.nrt-levels button')?.addEventListener('click', async ({ target }) => {
         target.disabled = true;
@@ -593,7 +576,7 @@ export function toggleFootnote(mark, record) {
     else block.after(line);
 }
 
-const REDRAW = new Set(['enabled', 'freedom', 'footnotes', 'mascot', 'theme', 'motion', 'profile', 'helper']);
+const REDRAW = new Set(['enabled', 'style', 'footnotes', 'pony', 'theme', 'profile', 'helper']);
 
 async function pickLanguage(value, save) {
     let name = value;
@@ -636,7 +619,6 @@ ${field('이미 번역이 있으면', `<select class="text_pole">${options({ kee
 }
 
 const RESETS = {
-    records: ['이 채팅의 번역만', '나랏말이 옮긴 번역, 역주, 이전 번역을 지워요.'],
     chat: ['이 채팅의 나랏말 데이터 모두', '번역과 함께 이 채팅에만 적은 언어, 지시문, 말씨, 사전을 지워요.'],
     settings: ['나랏말 설정 모두', '모든 캐릭터의 말씨, 사전, 지시문과 설정을 처음으로 돌려요. 채팅에 있는 번역은 남아요.'],
 };
@@ -782,7 +764,7 @@ function onChange({ target }) {
             return;
         } else data[set] = target.value;
         saveSettings();
-        if (set === 'footnoteMode') showAll();
+        if (['footnotes', 'footnoteMode'].includes(set)) showAll();
         if (REDRAW.has(set)) {
             refreshPanel();
             root.querySelector(`[data-set="${set}"]`)?.focus();
@@ -827,11 +809,7 @@ async function onClick(event) {
     if (LISTS[kind] && ['new', 'edit'].includes(verb)) await editItem(kind, id);
     if (LISTS[kind] && verb === 'clear') await clearItems(kind);
     if (act === 'ai-scan') await scanAll();
-    if (act === 'ai-me') await askAi('me');
-    if (act === 'ai-profile') await askAi('profile');
-    if (act === 'ai-cards') await askAi('cards');
-    if (act === 'ai-people') await askAi('people');
-    if (act === 'ai-words') await askAi('words');
+    if (act === 'ai-me') await draftOwn();
     if (act === 'ai-stop') job?.abort();
     if (act === 'backup-save') saveFile('naratmal', makeBackup());
     if (act === 'backup-open') root.querySelector('[data-backup]').click();
@@ -855,9 +833,6 @@ export function createPanel() {
     holder.append(root);
     watchTheme();
     root.addEventListener('change', onChange);
-    root.addEventListener('input', ({ target }) => {
-        if (target.dataset.set === 'freedom') target.style.setProperty('--nrt-at', `${(target.value - 1) * 25}%`);
-    });
     root.addEventListener('click', onClick);
     // The panel is drawn from live data each time it opens.
     root.querySelector('.inline-drawer-toggle').addEventListener('click', refreshPanel);

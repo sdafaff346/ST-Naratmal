@@ -11,14 +11,12 @@ export const DEFAULTS = {
     autoOut: false,
     target: 'Korean',
     model: 'American English',
-    freedom: 3,
+    style: 'vivid',
     footnotes: 'few',
     footnoteMode: 'tap',
     notes: true,
     scene: true,
     learn: true,
-    humor: 'bold',
-    punch: false,
     review: false,
     profile: '',
     helper: '',
@@ -26,22 +24,34 @@ export const DEFAULTS = {
     timeout: 180,
     contextCount: 2,
     skipTags: '',
-    mascot: true,
+    pony: 'move',
     theme: 'auto',
-    motion: true,
     common: {},
     characters: {},
 };
-export const NUMBERS = { freedom: [1, 5], contextCount: [0, 10], maxTokens: [512, 65536], timeout: [20, 900] };
+export const NUMBERS = { contextCount: [0, 10], maxTokens: [512, 65536], timeout: [20, 900] };
 export const clamp = (key, value) => Math.min(NUMBERS[key][1], Math.max(NUMBERS[key][0], Math.round(Number(value)) || NUMBERS[key][0]));
 export const SCOPE_TEXTS = ['instruction', 'outInstruction', 'banned', 'dictionary'];
 
 const isObject = value => value && typeof value === 'object' && !Array.isArray(value);
 
+export const STYLES = ['close', 'natural', 'vivid'];
+
+/** Settings of versions before 0.8, where several switches did one job. Works on saved settings and on backup files. */
+export function modernise(data) {
+    const { freedom, humor, punch, mascot, motion } = data;
+    if (typeof data.style !== 'string' && typeof freedom === 'number') data.style = freedom <= 2 ? 'close' : freedom === 3 && humor === 'keep' ? 'natural' : 'vivid';
+    if (punch === true) data.review = true;
+    if (typeof data.pony !== 'string' && (mascot === false || motion === false)) data.pony = mascot === false ? 'off' : 'still';
+    if (data.footnoteMode === 'off') Object.assign(data, { footnoteMode: 'tap', footnotes: 'off' });
+    for (const key of ['freedom', 'humor', 'punch', 'mascot', 'motion']) delete data[key];
+    return data;
+}
+
 export function settings() {
     const all = ctx().extensionSettings;
     if (!isObject(all[KEY])) all[KEY] = {};
-    const data = all[KEY];
+    const data = modernise(all[KEY]);
     for (const [key, value] of Object.entries(DEFAULTS)) {
         if (typeof data[key] !== typeof value || (isObject(value) && !isObject(data[key]))) data[key] = structuredClone(value);
     }

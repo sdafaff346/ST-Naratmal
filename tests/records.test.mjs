@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { applyRecords, adoptForeign, clearForeign, countForeign, makeRecords, matchRecords, readRecords, wipeRecords } from '../src/records.js';
 import { hash, isUnwanted, removeTranslations, translated, untranslated } from '../src/messages.js';
 import { newCard, useCharMacro, withNames } from '../src/cards.js';
-import { buildAnalysis } from '../src/prompt.js';
 import { languages } from '../src/store.js';
 
 let chat = [];
@@ -102,7 +101,6 @@ test('one-person bots use {{char}}, others keep names', () => {
     const filled = withNames(card, 'Mabel', 'Baker');
     assert.equal(filled.name, 'Mabel');
     assert.equal(filled.habits, 'Mabel teases Baker');
-    assert.match(JSON.stringify(buildAnalysis({ material: 'x', known: [], target: 'Korean', mode: 'cards' })), /\{\{char\}\}/);
 });
 
 test('chosen translations go, the original stays', async () => {

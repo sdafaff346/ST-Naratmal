@@ -1,7 +1,7 @@
 // Translation records of the open chat: move them through a file, take over or remove what other
 // translators left, and wipe them. Records are matched by the text itself, so message numbers do not matter.
 
-import { KEY, ctx } from './store.js';
+import { KEY, STYLES, ctx } from './store.js';
 import { KEEP, cancelAll, hash, pastOf, prepare, recordOf, strip } from './messages.js';
 
 const APP = 'naratmal-records';
@@ -69,10 +69,10 @@ export function makeRecords() {
     for (const slot of everySlot()) {
         const record = ours(slot);
         if (!record) continue;
-        const { direction, text, footnotes, notes, scene, freedom, manual, past } = record;
+        const { direction, text, footnotes, notes, scene, style, manual, past } = record;
         // The sent text goes along, so the file also fits a chat that still holds the typed words.
         const sent = direction === 'out' ? { sent: slot.mes } : {};
-        seen.set(record.hash, { hash: record.hash, direction, text, ...sent, footnotes, notes, scene, freedom, manual, past });
+        seen.set(record.hash, { hash: record.hash, direction, text, ...sent, footnotes, notes, scene, style, manual, past });
     }
     return { count: seen.size, text: JSON.stringify({ app: APP, version: 1, records: [...seen.values()] }) };
 }
@@ -85,7 +85,7 @@ function cleanVersion(raw) {
         footnotes: list(raw.footnotes).map(words),
         notes: list(raw.notes).filter(isObject).map(note => ({ source: words(note.source), meaning: words(note.meaning), used: words(note.used) })),
         scene: list(raw.scene).filter(isObject).map(item => ({ pair: words(item.pair), level: words(item.level), sense: words(item.sense) })).filter(item => item.pair && item.level),
-        ...(Number.isInteger(raw.freedom) && raw.freedom >= 1 && raw.freedom <= 5 ? { freedom: raw.freedom } : {}),
+        ...(STYLES.includes(raw.style) ? { style: raw.style } : {}),
         ...(raw.manual === true ? { manual: true } : {}),
     };
 }

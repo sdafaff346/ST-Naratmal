@@ -1,6 +1,6 @@
 import { ctx } from './store.js';
 
-const WORDS = { translate: '옮기는 중이에요', review: '한 번 더 살펴보는 중이에요', punch: '재미를 살리는 중이에요', longer: '답이 길어서 다시 받는 중이에요' };
+const WORDS = { translate: '옮기는 중이에요', review: '한 번 더 살펴보는 중이에요', longer: '답이 길어서 다시 받는 중이에요' };
 
 /** Milliseconds per request, learned from the ones before: models differ a lot in speed. */
 const pace = { fixed: 5000, letter: 9 };
@@ -70,8 +70,8 @@ export function showStatus(message, onCancel) {
     fill(0, 1, pace.fixed + length * pace.letter);
     return {
         close,
-        step({ step, index, total, passes = 1, pass = 0 }) {
-            const at = index * passes + pass;
+        step({ step, index, total, passes = 1 }) {
+            const at = index * passes + (step === 'review' ? 1 : 0);
             steps = total * passes;
             if (!at && steps === 1 && step === 'translate') return;
             draw('run', total > 1 ? `${WORDS[step]} (${index + 1}/${total})` : WORDS[step], '취소', onCancel);

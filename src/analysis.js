@@ -1,5 +1,5 @@
-import { ctx, chatCharacters } from './store.js';
-import { buildAnalysis, buildScan, buildWordSearch } from './prompt.js';
+import { ctx } from './store.js';
+import { buildOwnVoice, buildScan } from './prompt.js';
 import { cardNames, parseAnalysis, sameCard } from './cards.js';
 import { parseWords, sameWord } from './words.js';
 import { helperProfile, request } from './request.js';
@@ -34,14 +34,6 @@ async function about(avatar, bookLimit = 12000) {
 
 const fillNames = (text, name) => text.replace(/\{\{char\}\}/gi, () => name).replace(/\{\{user\}\}/gi, () => ctx().name1 || 'User');
 
-async function gather(avatar) {
-    const { character, parts } = await about(avatar);
-    const inChat = chatCharacters().some(item => item.avatar === avatar);
-    const recent = inChat ? ctx().chat.filter(item => !item.is_system && item.mes).slice(-12).map(item => `${item.name}: ${item.mes.slice(0, 2500)}`).join('\n\n') : '';
-    if (recent) parts.push(`[recent_chat]\n${recent}`);
-    return fillNames(parts.join('\n\n'), character.name);
-}
-
 /** A model that thinks at length may run out of room; then it is asked once more with more of it. */
 async function ask(messages, signal, read) {
     const reply = await request(messages, signal, helperProfile());
@@ -57,22 +49,8 @@ async function ask(messages, signal, read) {
 export async function analyseUser(turns, target, signal) {
     const material = turns.slice(-30).map((text, index) => `[${index + 1}]\n${text.slice(0, 1500)}`).join('\n\n');
     const self = ctx().name1 || 'User';
-    const [card] = (await ask(buildAnalysis({ material, target, mode: 'me', self }), signal, parseAnalysis)).cards;
+    const [card] = (await ask(buildOwnVoice({ material, target, self }), signal, parseAnalysis)).cards;
     return card ? [{ ...card, name: '{{user}}', aliases: '', main: false, check: false }] : [];
-}
-
-/** @param {'profile'|'cards'|'people'} mode */
-export async function analyse(avatar, mode, knownCards, target, signal) {
-    const material = await gather(avatar);
-    const known = mode === 'people' ? knownCards.map(card => cardNames(card).join(', ')).join('\n') : '';
-    return ask(buildAnalysis({ material, known, target, mode }), signal, parseAnalysis);
-}
-
-/** Drafts for the word book, without the words that are already in it. */
-export async function findWords(avatar, knownWords, target, signal) {
-    const material = await gather(avatar);
-    const known = knownWords.map(word => word.source).join('\n');
-    return ask(buildWordSearch({ material, known, target }), signal, reply => parseWords(reply, knownWords));
 }
 
 export const SCAN = { part: 40000, message: 4000, most: 6 };
@@ -112,7 +90,7 @@ export async function scanMaterial(avatar, count) {
  * @param {{parts: string[], cards: object[], words: object[], want: {cards: boolean, words: boolean}, target: string}} job cards and words: already known
  */
 export async function scan({ parts, cards, words, want, target }, signal, onPart = () => {}) {
-    const found = { cards: [], words: [], type: '', failed: '' };
+    const found = { cards: [], words: [], type: '', origin: '', work: '', failed: '' };
     const self = ctx().name1 || 'User';
     const isUser = card => cardNames(card).some(name => ['{{user}}', self.toLowerCase()].includes(name.toLowerCase()));
     for (const [index, material] of parts.entries()) {
@@ -121,7 +99,7 @@ export async function scan({ parts, cards, words, want, target }, signal, onPart
         const known = [...words, ...found.words].map(word => word.source).join('\n');
         try {
             const read = await ask(buildScan({ material, people, words: known, want, target, self }), signal, reply => ({ ...parseAnalysis(reply), words: want.words ? parseWords(reply, [...words, ...found.words]) : [] }));
-            found.type ||= read.type;
+            for (const key of ['type', 'origin', 'work']) found[key] ||= read[key];
             for (const word of read.words) if (!found.words.some(old => sameWord(old, word))) found.words.push(word);
             if (want.cards) for (const card of read.cards) if (!isUser(card) && ![...cards, ...found.cards].some(old => sameCard(old, card))) found.cards.push(card);
         } catch (error) {
