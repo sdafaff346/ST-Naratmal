@@ -26,7 +26,7 @@ ${left ? `<section><h4>다른 확장이 남긴 번역 ${left}개</h4>
 
 export const vaultPage = () => `${recordsPart()}
 <section><h4>백업</h4>
-<p class="nrt-hint">설정과 ‘모든 채팅’, ‘이 캐릭터’ 공책을 파일 하나로 받아요. 고친 문장도 들어가고, API 연결은 들어가지 않아요. ‘이 채팅’ 공책은 그 채팅 파일에 이미 들어 있어요.</p>
+<p class="nrt-hint">설정과 ‘모든 채팅’, ‘이 캐릭터’ 서책을 파일 하나로 받아요. 고친 문장도 들어가고, API 연결은 들어가지 않아요. ‘이 채팅’ 서책은 그 채팅 파일에 이미 들어 있어요.</p>
 <div class="nrt-row">${button('backup-save', '백업 파일 받기')}${button('backup-open', '백업 불러오기')}<input type="file" accept=".json,application/json" data-backup hidden></div></section>
 <section><h4>처음으로 되돌리기</h4>
 <p class="nrt-hint">무엇을 지울지 다음 창에서 골라요.</p>
@@ -55,7 +55,7 @@ export async function openBackup(file) {
         const backup = readBackup(await file.text());
         const count = countBackup(backup);
         const element = dialog(`<h3>백업 불러오기</h3><p>캐릭터 ${count.characters}명, 말씨 ${count.cards}개, 낱말 ${count.words}개가 들어 있어요.</p>
-${field('불러오는 방법', `<select class="text_pole">${options({ add: '없는 것만 더하기', replace: '백업한 때로 모두 바꾸기' }, 'add')}</select>`, '더하기는 지금 있는 것을 건드리지 않아요. 모두 바꾸기는 지금 설정과 공책을 지우고 백업 내용으로 바꿔요. 되돌릴 수 없으니 먼저 지금 것을 백업해 두세요.')}`);
+${field('불러오는 방법', `<select class="text_pole">${options({ add: '없는 것만 더하기', replace: '백업한 때로 모두 바꾸기' }, 'add')}</select>`, '더하기는 지금 있는 것을 건드리지 않아요. 모두 바꾸기는 지금 설정과 서책을 지우고 백업 내용으로 바꿔요. 되돌릴 수 없으니 먼저 지금 것을 백업해 두세요.')}`);
         if (!await popup(element, '불러오기', { wide: false }).show()) return;
         applyBackup(backup, element.querySelector('select').value === 'replace');
         saveSettings();
@@ -66,8 +66,8 @@ ${field('불러오는 방법', `<select class="text_pole">${options({ add: '없�
 }
 
 const RESETS = {
-    chat: ['이 채팅의 나랏말 데이터 모두', '번역과 함께 ‘이 채팅’ 공책과 이 채팅의 언어를 지워요.'],
-    settings: ['나랏말 설정 모두', '설정과 ‘모든 채팅’, 모든 캐릭터의 공책을 처음으로 돌려요. 채팅에 있는 번역은 남아요.'],
+    chat: ['이 채팅의 나랏말 데이터 모두', '번역과 함께 ‘이 채팅’ 서책과 이 채팅의 언어를 지워요.'],
+    settings: ['나랏말 설정 모두', '설정과 ‘모든 채팅’, 모든 캐릭터의 서책을 처음으로 돌려요. 채팅에 있는 번역은 남아요.'],
 };
 
 async function reset() {
@@ -77,7 +77,7 @@ async function reset() {
 <p class="nrt-hint">번역을 지우면 ${OWN_BACK}</p><p class="nrt-hint">되돌릴 수 없어요. 필요하면 먼저 기록 파일이나 백업 파일을 받아 두세요.</p>`);
     if (!await popup(element, '초기화', { wide: false }).show()) return;
     if (element.querySelector('input:checked').value === 'settings') {
-        if (!await ctx().Popup.show.confirm('정말 모든 설정을 지울까요?', '모든 캐릭터의 공책에 적어 둔 말씨와 낱말도 사라져요.', ERASE)) return;
+        if (!await ctx().Popup.show.confirm('정말 모든 설정을 지울까요?', '모든 캐릭터의 서책에 적어 둔 말씨와 낱말도 사라져요.', ERASE)) return;
         ctx().extensionSettings[KEY] = {};
         settings();
         saveSettings();

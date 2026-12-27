@@ -44,7 +44,7 @@ function workRow(replies = waiting('char')) {
 
 function staleNote() {
     const count = inChat() && !bulkRunning() ? outdated().size : 0;
-    return count ? `<div class="nrt-alert"><span>공책이 바뀐 뒤 그대로인 번역이 ${count}개 있어요.</span>${button('redo', '골라서 다시 옮기기')}</div>` : '';
+    return count ? `<div class="nrt-alert"><span>서책이 바뀐 뒤 그대로인 번역이 ${count}개 있어요.</span>${button('redo', '골라서 다시 옮기기')}</div>` : '';
 }
 
 /** One setting on one line: its name on the left, the control on the right. */
@@ -92,7 +92,7 @@ function homePage() {
     return `${staleNote()}
 <div class="nrt-row nrt-work">${workRow()}</div>
 ${stylePart()}
-<section class="nrt-group"><h4>공책</h4>
+<section class="nrt-group"><h4>서책</h4>
 <div class="nrt-shelf">${Object.keys(BOOKS).map(cover).join('')}</div>
 <p class="nrt-hint">낱말, 말씨, 지시문, 금지어를 적어 두는 곳이에요. 서로 다르면 ‘이 채팅’, ‘이 캐릭터’, ‘모든 채팅’ 순서로 따라요.</p></section>
 ${basics()}
@@ -105,7 +105,7 @@ function memberPicker() {
     const members = chatCharacters();
     const now = currentCharacter();
     if (members.length < 2) return '';
-    return field('누구의 공책인가요?', `<select class="text_pole" data-member>${members.map(item => `<option value="${escape(item.avatar)}"${item === now ? ' selected' : ''}>${escape(item.name)}</option>`).join('')}</select>`);
+    return field('누구의 서책인가요?', `<select class="text_pole" data-member>${members.map(item => `<option value="${escape(item.avatar)}"${item === now ? ' selected' : ''}>${escape(item.name)}</option>`).join('')}</select>`);
 }
 
 const fold = (key, title, count, body) => `<details class="nrt-fold" data-fold="${key}"${folds[key] ? ' open' : ''}><summary>${title}${count ? ` <i>${count}</i>` : ''}</summary>${body}</details>`;
@@ -118,7 +118,7 @@ function entry(kind, item, title, badges, line) {
 }
 
 /** This chat can set the character's notes aside without deleting them. */
-const aside = (key, noun) => page !== 'chat' || !currentCharacter() ? '' : `<label class="nrt-check"><span>캐릭터 공책의 ${noun} 쓰지 않기<small>이 채팅에서만 빼요. 적어 둔 것은 그대로 있어요.</small></span><input type="checkbox" class="nrt-switch" data-fresh="${key}"${chatScope().fresh[key] ? ' checked' : ''}></label>`;
+const aside = (key, noun) => page !== 'chat' || !currentCharacter() ? '' : `<label class="nrt-check"><span>캐릭터 서책의 ${noun} 쓰지 않기<small>이 채팅에서만 빼요. 적어 둔 것은 그대로 있어요.</small></span><input type="checkbox" class="nrt-switch" data-fresh="${key}"${chatScope().fresh[key] ? ' checked' : ''}></label>`;
 
 function wordsPart(words, busy) {
     return `<p class="nrt-hint">늘 같은 말로 옮길 지명, 조직, 기술이에요. 글에 나온 것만 번역에 써요. 채팅에서 번역문의 낱말을 끌어서 고르면 바로 넣을 수도 있어요.</p>
@@ -173,7 +173,7 @@ ${group('새 채팅의 기본 언어', `${languageRow('data-set="target"', '내�
 <section class="nrt-group"><h4>번역</h4>
 ${check('notes', '속뜻 풀이 남기기', '농담과 슬랭이 왜 통하는지 먼저 풀이하고 옮겨요.')}
 ${check('scene', '말높이 이어 가기', '누가 누구에게 존댓말이나 반말을 쓰는지 다음 답변에서도 이어 가요.')}
-${check('learn', '내가 고친 번역에서 배우기', '고친 문장을 캐릭터 공책에 모아 다음 번역에 참고해요.')}</section>
+${check('learn', '내가 고친 번역에서 배우기', '고친 문장을 캐릭터 서책에 모아 다음 번역에 참고해요.')}</section>
 <section>${field('함께 읽을 앞 대화 수', number('contextCount'), '많을수록 문맥을 잘 알지만 비용이 늘어요.')}
 <div class="nrt-pair">${field('응답 길이 (토큰)', number('maxTokens'), '모델이 생각하는 길이도 여기서 빠져요. 끊기면 알아서 늘려 다시 받아요.')}${field('기다리는 시간 (초)', number('timeout'))}</div>
 ${field('건드리지 않을 태그', `<input class="text_pole" data-set="skipTags" value="${escape(settings().skipTags)}" placeholder="예: status, memo">`, '이 태그 안의 글은 번역하지 않아요. 쉼표로 나눠요.')}</section>`;
@@ -271,8 +271,8 @@ export async function askAgain(only, hint = '') {
     const stale = outdated();
     const list = translated().filter(message => recordOf(message).direction === 'in' && (!only || only.includes(message)));
     const chosen = await pickMessages({
-        title: '다시 옮길 번역 고르기', ok: '고른 번역 다시 옮기기', noun: '번역', groups: { stale: '공책과 다른 번역', rest: '나머지' },
-        hint: `${hint} 공책과 맞지 않는 번역은 미리 골라 뒀어요. 지금 번역은 이전 번역에 남아요. 고른 만큼 AI를 불러요.`.trim(),
+        title: '다시 옮길 번역 고르기', ok: '고른 번역 다시 옮기기', noun: '번역', groups: { stale: '서책과 다른 번역', rest: '나머지' },
+        hint: `${hint} 서책과 맞지 않는 번역은 미리 골라 뒀어요. 지금 번역은 이전 번역에 남아요. 고른 만큼 AI를 불러요.`.trim(),
         rows: list.map(message => {
             const reasons = stale.get(message);
             const { text, manual } = recordOf(message);

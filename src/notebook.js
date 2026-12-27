@@ -70,7 +70,7 @@ export function wordForm(word) {
     return `${field('원문 낱말', `<input class="text_pole" data-field="source" value="${escape(word.source)}" placeholder="예: Night Oven">`, '다르게도 쓰면 쉼표로 나눠 적어요.')}${field('번역할 말', `<input class="text_pole" data-field="target" value="${escape(word.target)}" placeholder="예: 밤의 화덕">`)}${field('종류', `<select class="text_pole" data-field="kind">${options(WORD_KINDS, word.kind)}</select>`)}${field('뜻이나 설명', `<textarea class="text_pole" rows="2" data-field="note" placeholder="예: 밤에만 여는 빵집">${escape(word.note)}</textarea>`, '번역 모델만 읽고, 번역문에는 나오지 않아요.')}`;
 }
 
-export const bookField = (book, label = '적을 공책') => field(label, `<select class="text_pole" data-book>${options(choices(), book)}</select>`);
+export const bookField = (book, label = '적을 서책') => field(label, `<select class="text_pole" data-book>${options(choices(), book)}</select>`);
 
 const named = card => withNames(card, currentCharacter()?.name, ctx().name1);
 const isSingle = () => ctx().groupId ? false : characterScope(currentCharacter()?.avatar).bot.type === 'single';
@@ -103,7 +103,7 @@ export async function editItem(kind, book, id) {
     const target = () => element.querySelector('[data-book]').value;
     const missing = () => {
         const values = readForm(element);
-        return list.missing(values) || (openBook(target())[list.key].some(item => item !== old && list.same(item, values)) ? `그 공책에 이미 있는 ${list.noun}예요.`.replace('낱말예요', '낱말이에요') : '');
+        return list.missing(values) || (openBook(target())[list.key].some(item => item !== old && list.same(item, values)) ? `그 서책에 이미 있는 ${list.noun}예요.`.replace('낱말예요', '낱말이에요') : '');
     };
     const save = saver(book);
     if (!await popup(element, '저장', checked(missing)).show()) return;
@@ -129,7 +129,7 @@ export async function removeItem(kind, book, id) {
 
 export async function clearItems(kind, book) {
     const items = openBook(book, true)[LISTS[kind].key];
-    if (!await ctx().Popup.show.confirm(kind === 'word' ? '낱말을 모두 비울까요?' : '말씨를 모두 비울까요?', `‘${BOOKS[book]}’ 공책에 적은 ${items.length}개를 지워요. 되돌릴 수 없으니 필요하면 먼저 백업하세요.`, ERASE)) return;
+    if (!await ctx().Popup.show.confirm(kind === 'word' ? '낱말을 모두 비울까요?' : '말씨를 모두 비울까요?', `‘${BOOKS[book]}’ 서책에 적은 ${items.length}개를 지워요. 되돌릴 수 없으니 필요하면 먼저 백업하세요.`, ERASE)) return;
     items.length = 0;
     await saveBook(book);
     desk.redraw();
