@@ -1,4 +1,4 @@
-// The colt in a gat. Drawn by hand as SVG: one caramel face with five moods (calm, idle, run, done, fail).
+// The colt in a gat. Drawn by hand as SVG: one caramel face with five moods (calm, idle, run, done, fail). It never has a mouth; the eyes do the talking.
 
 const both = shape => `${shape}<g transform="matrix(-1 0 0 1 200 0)">${shape}</g>`;
 const EYES = {
@@ -9,8 +9,6 @@ const EYES = {
 };
 const EXTRAS = {
     idle: '<text x="158" y="52" class="nrt-z">z</text><text x="174" y="34" class="nrt-z nrt-z2">z</text>',
-    run: '<ellipse cx="100" cy="164" rx="4.600" ry="5.200" fill="#3a2418"/>',
-    fail: '<path d="M94 166q6-6 12 0" class="nrt-line"/>',
 };
 
 export function mascot(state = 'idle', motion = true) {

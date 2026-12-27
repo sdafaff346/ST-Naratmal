@@ -125,3 +125,12 @@ test('swearing is set per person and reaches the model only when chosen', () => 
     assert.doesNotMatch(plain.content, /A "Swearing" line/);
     assert.doesNotMatch(describeCard({ name: 'Old card' }), /Swearing/);
 });
+
+test('people keep their background in every style', () => {
+    for (const style of ['close', 'natural', 'vivid']) {
+        const [system] = buildTranslation({ target: 'Korean', languages: ['en'], style, source: 'Hi.', notes: true });
+        assert.match(system.content, /People also keep their background/);
+        assert.match(system.content, /사자성어, 속담/);
+        assert.match(system.content, /not with a proverb/);
+    }
+});
