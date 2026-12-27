@@ -89,7 +89,8 @@ export function describeCard(card) {
 /** Finds the JSON object in a model reply. */
 export function parseJson(reply) {
     const clean = String(reply ?? '').replace(/<think[\s\S]*?<\/think[a-z]*>/gi, '');
-    const start = clean.indexOf('{');
+    // Words before the answer may hold {{user}}; the object itself starts with a quoted key.
+    const start = clean.search(/\{\s*"/);
     const end = clean.lastIndexOf('}');
     if (start < 0 || end <= start) throw new Error('AI 답변에서 분석 결과를 찾지 못했어요. 다시 시도해 주세요.');
     try {

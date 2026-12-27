@@ -30,8 +30,11 @@ const CUT = '답이 계속 중간에 끊겨요. 모델이 생각하는 데 길�
 
 /** cut: the answer stopped before its closing tag. */
 export function parseReply(reply) {
-    const clean = String(reply ?? '').replace(/<(think|thinking|thought|reasoning)\b[\s\S]*?<\/\1\s*>/gi, '').trim();
-    if (!clean) return { text: '', notes: [], footnotes: [], scene: [], cut: true };
+    const clean = String(reply ?? '').replace(/<(think|thinking|thought|reasoning)\b[\s\S]*?<\/\1\s*>/gi, '')
+        // Some servers cut off the opening tag, so the thoughts begin the reply.
+        .replace(/^(?:(?!<translation>)[\s\S])*<\/(?:think|thinking|thought|reasoning)\s*>/i, '').trim();
+    // Still thinking when the room ran out.
+    if (!clean || (/^<(?:think|thinking|thought|reasoning)\b/i.test(clean) && !/<translation>/i.test(clean))) return { text: '', notes: [], footnotes: [], scene: [], cut: true };
     const scene = parseScene(clean.match(/<scene>([\s\S]*?)<\/scene>/i)?.[1]);
     const notesText = clean.match(/<notes>([\s\S]*?)(?:<\/notes>|(?=<translation>))/i)?.[1] ?? '';
     const notes = notesText.split('\n').map(line => line.replace(/^[-*\d.\s]+(?=\S)/, match => /\d/.test(match) && !/[.]/.test(match) ? match : '').split('||').map(part => part.trim()))
@@ -39,10 +42,10 @@ export function parseReply(reply) {
         .slice(0, 8).map(([source, meaning, used = '']) => ({ source, meaning, used }));
     const footnotes = parseFootnotes(clean.match(/<footnotes>([\s\S]*?)(?:<\/footnotes>|$)/i)?.[1]);
     // The last one counts: some models write a draft first.
-    const start = clean.toLowerCase().lastIndexOf('<translation>');
+    const start = [...clean.matchAll(/<translation>/gi)].at(-1)?.index ?? -1;
     if (start >= 0) {
         const body = clean.slice(start + '<translation>'.length);
-        const end = body.toLowerCase().lastIndexOf('</translation>');
+        const end = [...body.matchAll(/<\/translation>/gi)].at(-1)?.index ?? -1;
         return end < 0 ? { text: body.replace(/<\/?[a-z]*$/i, '').trim(), notes, footnotes: [], scene, cut: true } : { text: body.slice(0, end).trim(), notes, footnotes, scene, cut: false };
     }
     if (['scene', 'notes'].some(tag => new RegExp(`<${tag}>`, 'i').test(clean) && !new RegExp(`</${tag}>`, 'i').test(clean))) return { text: '', notes, footnotes: [], scene, cut: true };
@@ -73,8 +76,8 @@ export function untouchedLines(text, source, target) {
     return source.split('\n').map(line => line.trim()).filter(line => (withoutSeals(line).match(/\p{L}/gu) ?? []).length >= 40 && lines.has(line) && !isAlready(withoutSeals(line), target));
 }
 
-const numbersIn = text => withoutSeals(text).replace(/(\d),(?=\d{3})/g, '$1').match(/\d+/g) ?? [];
-
+/** Small numbers are often better as words ("three days"), so only longer ones are compared. */
+const numbersIn = text => withoutSeals(text).replace(/(\d),(?=\d{3})/g, '$1').match(/\d{2,}/g) ?? [];
 
 /** Returns a reason for rejection, or an empty string. */
 function problem(text, source, pieces, { target, banned, book, game }) {

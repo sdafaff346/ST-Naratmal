@@ -124,7 +124,7 @@ export function levelsBefore(message) {
 }
 
 export async function forgetLevels() {
-    for (const record of incoming(ctx().chat)) delete record.scene;
+    for (const record of incoming(ctx().chat)) for (const item of [record, ...record.past ?? []]) delete item.scene;
     for (const message of ctx().chat) if (recordOf(message)) syncSwipe(message);
     await ctx().saveChat();
 }
@@ -207,6 +207,8 @@ export async function translateMessage(message, { force = false, freedom, quiet 
                     info.extra = { ...info.extra, [KEY]: { ...record, past: before?.hash === record.hash ? pastOf(before, record.text) : [] } };
                 }
                 await ctx().saveChat();
+                // Edited while waiting: the new text still needs its translation.
+                if (message.swipe_id === start.swipe && jobs.get(message) === mine) return await translateMessage(message, { freedom, quiet });
                 return 'skipped';
             }
             message.extra = message.extra ?? {};

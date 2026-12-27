@@ -99,6 +99,7 @@
 
 .nrt-dialog { text-align: left; }
 .nrt-draft { border-bottom: 1px solid var(--nrt-line); padding: 10px 0; }
+.nrt section > .nrt-draft:last-child { border-bottom: 0; }
 .nrt-draft summary { cursor: pointer; margin-bottom: 8px; }
 .nrt-draft summary input { display: inline-grid !important; vertical-align: middle; margin: 0 6px 0 2px !important; }
 .nrt-pre { white-space: pre-wrap; line-height: 1.6; }

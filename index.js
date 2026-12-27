@@ -47,7 +47,7 @@ async function onClick(event) {
             await toggle(message);
         }
     } else if (target.matches('.nrt-again')) {
-        if (recordOf(message)?.manual && !await ctx().Popup.show.confirm('다시 번역할까요?', '직접 고친 번역은 비교 화면의 이전 번역에 남아요.')) return;
+        if (recordOf(message)?.manual && !await ctx().Popup.show.confirm('다시 번역할까요?', '직접 고친 번역은 비교 화면의 이전 번역에 남아요.', { okButton: '다시 번역', cancelButton: '취소' })) return;
         await translateMessage(message, { force: true });
     } else {
         await openCompare(message);

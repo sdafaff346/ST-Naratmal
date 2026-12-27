@@ -4,9 +4,9 @@ import { paint, watchTheme } from './theme.js';
 import { refreshInputButton } from './input.js';
 import { adoptForeign, applyRecords, clearForeign, countForeign, countRecords, makeRecords, matchRecords, readRecords, wipeRecords } from './records.js';
 import { bulkRunning, forgetLevels, ownTurns, recordOf, removeTranslations, restore, saveEdit, showAll, stopBulk, translateAll, translateMessage, translated, untranslated } from './messages.js';
-import { CARD_FIELDS, newCard, sameCard, useCharMacro, withNames } from './cards.js';
+import { CARD_FIELDS, cardNames, newCard, sameCard, useCharMacro, withNames } from './cards.js';
 import { newWord, sameWord } from './words.js';
-import { analyse, analyseUser, findWords } from './analysis.js';
+import { analyse, analyseUser, findWords, scan, scanMaterial } from './analysis.js';
 import { applyBackup, countBackup, makeBackup, readBackup } from './backup.js';
 import { profiles } from './request.js';
 import { mascot } from './mascot.js';
@@ -50,6 +50,7 @@ let job = null;
 let progress = '';
 let version = '';
 const OWN_NEEDED = 4;
+const ERASE = { okButton: '지우기', cancelButton: '취소' };
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
 const options = (map, value) => Object.entries(map).map(([key, label]) => `<option value="${escape(key)}"${key === value ? ' selected' : ''}>${escape(label)}</option>`).join('');
@@ -129,7 +130,7 @@ function basePage() {
     };
     return `${chatLanguages()}
 ${choice('profile', '번역할 모델', models({ '': '지금 연결된 모델' }, data.profile), list.length ? '커넥션 프로필에서 골라요. API 키는 나랏말에 저장하지 않아요.' : '커넥션 프로필을 만들면 채팅과 다른 모델로 번역할 수 있어요.')}
-${choice('helper', '도우미 모델', models({ '': '번역할 모델과 같게', current: '지금 연결된 모델' }, data.helper), '말씨 초안, 새 인물 찾기, 봇 종류 물어보기, 사전 초안에 써요.')}
+${choice('helper', '도우미 모델', models({ '': '번역할 모델과 같게', current: '지금 연결된 모델' }, data.helper), '말씨 초안, 새 인물 찾기, 봇 종류 물어보기, 사전 초안, AI 스캔에 써요.')}
 ${check('autoIn', '답변이 오면 자동으로 번역', '꺼도 메시지의 번역 버튼으로 쓸 수 있어요.')}
 ${check('autoOut', '보낼 때 내 글도 자동으로 번역', '꺼도 입력창 옆 번역 버튼으로 미리 옮겨 볼 수 있어요. 화면에는 내가 쓴 글이 남아요.')}
 <div class="nrt-freedom"><div class="nrt-between" id="nrt-freedom-label"><span>번역 방식</span><b>${FREEDOM[data.freedom][0]}</b></div>
@@ -174,7 +175,9 @@ function ownButton() {
     return button('ai-me', count < OWN_NEEDED ? `내 말씨 (내 글 ${count}/${OWN_NEEDED})` : '내 말씨 만들기', job || count < OWN_NEEDED ? 'disabled' : '');
 }
 
-const jobRow = () => `<div class="nrt-job" role="status" ${job ? '' : 'hidden'}>${settings().mascot ? mascot('run', settings().motion) : ''}<span>자료를 읽는 중이에요</span>${button('ai-stop', '취소')}</div>`;
+const jobRow = () => `<div class="nrt-job" role="status" ${job ? '' : 'hidden'}>${settings().mascot ? mascot('run', settings().motion) : ''}<span>${job?.note ?? '자료를 읽는 중이에요'}</span>${button('ai-stop', '취소')}</div>`;
+
+const scanRow = busy => `<div class="nrt-row">${button('ai-scan', '말씨와 낱말 AI 스캔', busy).replace('nrt-button', 'nrt-button nrt-main')}</div>`;
 
 function wordsPage() {
     if (!currentCharacter()) return empty('캐릭터 채팅을 열면 사전을 만들 수 있어요.');
@@ -186,6 +189,7 @@ ${segments('cards', { character: '이 캐릭터', chat: '이 채팅만' }, cardS
 ${freshSwitch('words', '사전')}
 ${words.length ? `<ul class="nrt-cards">${words.map(word => listRow('word', word, word.target, word.kind ? `<i>${WORD_KINDS[word.kind]}</i>` : '', [word.source, word.note].filter(Boolean).join(' · '))).join('')}</ul>`
         : empty(cardScope === 'chat' ? '이 채팅에만 쓸 낱말이 없어요.' : '사전이 비어 있어요. 직접 쓰거나 AI에게 초안을 맡겨 보세요.')}
+${scanRow(busy)}
 <div class="nrt-row">${button('word-new', '직접 쓰기', busy)}${button('ai-words', 'AI 초안', busy)}${words.length ? button('word-clear', '모두 비우기', busy) : ''}</div>
 <p class="nrt-hint">AI 초안을 누르면 캐릭터 설명과 최근 대화가 도우미 모델로 한 번 전송돼요. 저장을 누르기 전에는 바뀌지 않아요. 지시문 탭의 표기 사전과 겹치면 여기 적은 말을 따라요.</p>
 ${jobRow()}`;
@@ -206,6 +210,7 @@ ${bot.origin === 'fan' ? field('원작 이름', `<input class="text_pole" data-b
 ${segments('cards', { character: '이 캐릭터', chat: '이 채팅만' }, cardScope)}
 ${freshSwitch('cards', '말씨')}
 ${cardList(cards)}
+${scanRow(busy)}
 <div class="nrt-row">${button('card-new', '직접 쓰기', busy)}${button('ai-cards', 'AI 초안', busy)}${button('ai-people', '새 인물 찾기', busy)}${ownButton()}${cards.length ? button('card-clear', '모두 비우기', busy) : ''}</div>
 <p class="nrt-hint">내 말씨는 이 채팅에 내 글이 4개 쌓이면 만들 수 있고, 내 글을 번역할 때 써요.</p>
 <p class="nrt-hint">AI 버튼을 누르면 캐릭터 설명과 최근 대화가 도우미 모델로 한 번 전송돼요. 저장을 누르기 전에는 바뀌지 않아요.</p>
@@ -357,32 +362,105 @@ async function clearItems(kind) {
     const { key, noun } = LISTS[kind];
     const items = scopeForCards(true)[key];
     const place = cardScope === 'chat' ? '이 채팅' : escape(currentCharacter().name);
-    if (!await ctx().Popup.show.confirm(`${noun}을 모두 비울까요?`.replace('말씨을', '말씨를'), `${place}에 저장한 ${items.length}개를 지워요. 되돌릴 수 없으니 필요하면 더보기 탭에서 먼저 백업하세요.`)) return;
+    if (!await ctx().Popup.show.confirm(`${noun}을 모두 비울까요?`.replace('말씨을', '말씨를'), `${place}에 저장한 ${items.length}개를 지워요. 되돌릴 수 없으니 필요하면 더보기 탭에서 먼저 백업하세요.`, ERASE)) return;
     items.length = 0;
     await saveCards();
     refreshPanel();
 }
 
-/** Drafts are only stored after the user has looked at them. Existing entries start unticked. */
-async function reviewDraft(kind, drafts, items, commit) {
-    const list = LISTS[kind];
-    const element = dialog(`<h3>AI가 쓴 초안</h3><p class="nrt-hint">쓸 ${list.noun}만 골라 주세요. 이름을 누르면 고칠 수 있어요.</p>
-${drafts.map((draft, index) => {
+/**
+ * Drafts are only stored after the user has looked at them. Existing entries start unticked.
+ * @param {{kind: 'card'|'word', drafts: object[], items: object[]}[]} groups
+ */
+async function reviewDraft(groups, commit, note = '') {
+    const only = groups.length === 1 ? groups[0] : null;
+    const element = dialog(`<h3>AI가 쓴 초안</h3>${note ? `<p class="nrt-hint">${escape(note)}</p>` : ''}<p class="nrt-hint">쓸 ${only ? LISTS[only.kind].noun : '것'}만 골라 주세요. 이름을 누르면 고칠 수 있어요.</p>
+${groups.map(({ kind, drafts, items }, at) => `<section data-group="${at}">${only ? '' : `<h4>${LISTS[kind].noun} ${drafts.length}개</h4>`}${drafts.map((draft, index) => {
+        const list = LISTS[kind];
         const exists = items.some(old => list.same(old, draft));
-        return `<details class="nrt-draft" data-index="${index}"${drafts.length === 1 ? ' open' : ''}><summary><input type="checkbox" class="nrt-use"${exists ? '' : ' checked'} aria-label="${escape(list.title(draft))} 저장"> <b>${escape(list.title(draft))}</b>${exists ? '<i class="nrt-warn">체크하면 있던 것을 바꿔요</i>' : ''}${draft.check ? '<i class="nrt-warn">원작 확인 필요</i>' : ''}</summary>${list.form(draft)}</details>`;
-    }).join('')}`);
-    const chosenOnes = () => [...element.querySelectorAll('.nrt-draft')].filter(item => item.querySelector('.nrt-use').checked);
-    const missing = () => chosenOnes().map(item => list.missing(readForm(item))).find(Boolean) ?? '';
-    if (!await popup(element, `고른 ${list.noun} 저장`, checked(missing)).show()) return;
-    const picked = chosenOnes();
-    for (const item of picked) {
+        return `<details class="nrt-draft" data-index="${index}"${only && drafts.length === 1 ? ' open' : ''}><summary><input type="checkbox" class="nrt-use"${exists ? '' : ' checked'} aria-label="${escape(list.title(draft))} 저장"> <b>${escape(list.title(draft))}</b>${exists ? '<i class="nrt-warn">체크하면 있던 것을 바꿔요</i>' : ''}${draft.check ? '<i class="nrt-warn">원작 확인 필요</i>' : ''}</summary>${list.form(draft)}</details>`;
+    }).join('')}</section>`).join('')}`);
+    const chosenOnes = () => [...element.querySelectorAll('.nrt-draft')].filter(item => item.querySelector('.nrt-use').checked)
+        .map(item => ({ ...groups[item.closest('[data-group]').dataset.group], item }));
+    const missing = () => chosenOnes().map(({ kind, item }) => LISTS[kind].missing(readForm(item))).find(Boolean) ?? '';
+    if (!await popup(element, only ? `고른 ${LISTS[only.kind].noun} 저장` : '고른 것 저장', checked(missing)).show()) return;
+    const count = {};
+    for (const { kind, drafts, items, item } of chosenOnes()) {
+        const list = LISTS[kind];
         const entry = list.make({ ...drafts[Number(item.dataset.index)], ...readForm(item) });
         const at = items.findIndex(old => list.same(old, entry));
         if (at >= 0) items[at] = entry;
         else items.push(entry);
+        count[list.noun] = (count[list.noun] ?? 0) + 1;
     }
     await commit();
-    if (picked.length) toastr.success(`${list.noun} ${picked.length}개를 저장했어요.`, '나랏말');
+    const words = Object.entries(count).map(([noun, value]) => `${noun} ${value}개`).join(', ');
+    if (words) toastr.success(`${words}를 저장했어요.`, '나랏말');
+}
+
+const RANGES = { 30: '최근 메시지 30개', 100: '최근 메시지 100개', 0: '이 채팅 전체' };
+
+/** Reads the card, the lorebook and the chat, and drafts voice notes and words together. */
+async function scanAll() {
+    const character = currentCharacter();
+    if (!character || job) return;
+    const chat = ctx().getCurrentChatId();
+    const element = dialog(`<h3>말씨와 낱말 AI 스캔</h3>
+<p class="nrt-hint">${escape(character.name)}의 설명, 로어북, 대화를 읽고 인물의 말씨와 이 이야기만의 낱말을 찾아요. 이미 저장한 것은 빼고 새것만 찾아요.</p>
+<label class="nrt-pick"><input type="checkbox" data-want="cards" checked><span>말씨</span></label>
+<label class="nrt-pick"><input type="checkbox" data-want="words" checked><span>낱말</span></label>
+${field('읽을 대화', `<select class="text_pole" data-range>${Object.entries(RANGES).sort(([a], [b]) => (Number(a) || 1e9) - (Number(b) || 1e9)).map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select>`)}
+${field('저장할 곳', `<select class="text_pole" data-place>${options({ character: '이 캐릭터 (모든 채팅에서 써요)', chat: '이 채팅만' }, cardScope)}</select>`)}
+<p class="nrt-hint" data-cost aria-live="polite">양을 재는 중이에요.</p>`);
+    const range = element.querySelector('[data-range]');
+    const wants = () => ({ cards: element.querySelector('[data-want="cards"]').checked, words: element.querySelector('[data-want="words"]').checked });
+    const measure = async () => {
+        const count = range.value;
+        const label = element.querySelector('[data-cost]');
+        try {
+            const { parts, left } = await scanMaterial(character.avatar, Number(count));
+            if (range.value === count) label.textContent = `도우미 모델에 ${parts.length > 1 ? `${parts.length}번에 나눠` : '한 번'} 보내요.${left ? ` 너무 길어서 오래된 메시지 ${left}개는 읽지 않아요.` : ''} 저장을 누르기 전에는 아무것도 바뀌지 않아요.`;
+        } catch (error) {
+            label.textContent = error.message;
+        }
+    };
+    range.addEventListener('change', measure);
+    measure();
+    if (!await popup(element, '스캔 시작', { wide: false, ...checked(() => Object.values(wants()).some(Boolean) ? '' : '말씨와 낱말 가운데 하나는 골라 주세요.') }).show()) return;
+    if (ctx().getCurrentChatId() !== chat || job) return;
+    const want = wants();
+    const where = element.querySelector('[data-place]').value;
+    const scope = where === 'chat' ? chatScope(true) : characterScope(character.avatar, true);
+    const both = key => [...(where === 'chat' && chatScope().fresh[key] ? [] : characterScope(character.avatar)[key]), ...chatScope()[key]];
+    const names = card => withNames(card, character.name, ctx().name1);
+    const known = both('cards').map(names);
+    const mine = job = new AbortController();
+    refreshPanel();
+    try {
+        const { parts } = await scanMaterial(character.avatar, Number(range.value));
+        const found = await scan({ parts, cards: known, words: both('words'), want, target: languages().target }, mine.signal, (index, total) => {
+            mine.note = `읽는 중이에요 (${index + 1}/${total})`;
+            const label = root.querySelector('.nrt-job span');
+            if (label) label.textContent = mine.note;
+        });
+        job = null;
+        redraw('people', 'words');
+        const hero = card => cardNames(card).some(name => name.toLowerCase() === character.name.toLowerCase());
+        const single = !ctx().groupId && (characterScope(character.avatar).bot.type || found.type) === 'single';
+        const cards = single && !known.some(hero) && found.cards.some(card => card.main || hero(card)) ? useCharMacro(found.cards, character.name) : found.cards;
+        const groups = [{ kind: 'card', drafts: cards, items: scope.cards }, { kind: 'word', drafts: found.words, items: scope.words }].filter(group => group.drafts.length);
+        if (!groups.length) return void toastr.info('새로 찾은 말씨나 낱말이 없어요.', '나랏말');
+        await reviewDraft(groups, async () => {
+            if (where !== 'chat') saveSettings();
+            else if (ctx().getCurrentChatId() === chat) await saveChatScope();
+            else throw new Error('그 사이 다른 채팅으로 옮겨서 저장하지 못했어요.');
+        }, found.failed ? `중간에 멈춰서 앞부분에서 찾은 것만 보여요. ${found.failed}` : '');
+    } catch (error) {
+        if (error.name !== 'AbortError') toastr.error(error.message, '스캔 실패', { escapeHtml: true });
+    } finally {
+        if (job === mine) job = null;
+        redraw('people', 'words');
+    }
 }
 
 async function askAi(mode) {
@@ -419,7 +497,7 @@ async function askAi(mode) {
                 toastr.info({ words: '사전에 새로 넣을 낱말이 없어요.', people: '새로 나온 인물이 없어요.', me: '내 글에서 말씨를 찾지 못했어요.' }[mode] ?? 'AI가 인물을 찾지 못했어요.', '나랏말');
                 return;
             }
-            await reviewDraft(kind, ready, scope[LISTS[kind].key], async () => {
+            await reviewDraft([{ kind, drafts: ready, items: scope[LISTS[kind].key] }], async () => {
                 if (where !== 'chat') saveSettings();
                 else if (ctx().getCurrentChatId() === chat) await saveChatScope();
                 else throw new Error('그 사이 다른 채팅으로 옮겨서 저장하지 못했어요.');
@@ -562,7 +640,7 @@ async function reset() {
     if (!await popup(element, '초기화', { wide: false }).show()) return;
     const what = element.querySelector('input:checked').value;
     if (what === 'settings') {
-        if (!await ctx().Popup.show.confirm('정말 모든 설정을 지울까요?', '모든 캐릭터에 적어 둔 말씨와 사전도 사라져요.')) return;
+        if (!await ctx().Popup.show.confirm('정말 모든 설정을 지울까요?', '모든 캐릭터에 적어 둔 말씨와 사전도 사라져요.', ERASE)) return;
         ctx().extensionSettings[KEY] = {};
         settings();
         saveSettings();
@@ -584,7 +662,7 @@ export async function askRemove(message) {
     const record = recordOf(message);
     if (!record) return;
     const words = record.direction === 'out' ? OWN_BACK : '원문만 남아요.';
-    if (!await ctx().Popup.show.confirm('이 번역을 지울까요?', `${words} 이전 번역도 함께 지워지고, 되돌릴 수 없어요.`)) return;
+    if (!await ctx().Popup.show.confirm('이 번역을 지울까요?', `${words} 이전 번역도 함께 지워지고, 되돌릴 수 없어요.`, ERASE)) return;
     await removeTranslations([message]);
 }
 
@@ -617,7 +695,7 @@ async function pickRemove() {
 async function wipeAll() {
     const chat = ctx().getCurrentChatId();
     const { char, user } = countRecords();
-    if (!await ctx().Popup.show.confirm(`이 채팅의 나랏말 번역 ${char + user}개를 모두 지울까요?`, `넘겨 둔 다른 답변의 번역까지 지우고 원문만 남겨요.${user ? ` ${OWN_BACK}` : ''} 되돌릴 수 없으니 필요하면 먼저 기록 파일을 받아 두세요.`)) return;
+    if (!await ctx().Popup.show.confirm(`이 채팅의 나랏말 번역 ${char + user}개를 모두 지울까요?`, `넘겨 둔 다른 답변의 번역까지 지우고 원문만 남겨요.${user ? ` ${OWN_BACK}` : ''} 되돌릴 수 없으니 필요하면 먼저 기록 파일을 받아 두세요.`, ERASE)) return;
     if (ctx().getCurrentChatId() !== chat) return;
     await wipeRecords();
     refreshPanel();
@@ -739,6 +817,7 @@ async function onClick(event) {
     const [kind, verb] = act?.split('-') ?? [];
     if (LISTS[kind] && ['new', 'edit'].includes(verb)) await editItem(kind, id);
     if (LISTS[kind] && verb === 'clear') await clearItems(kind);
+    if (act === 'ai-scan') await scanAll();
     if (act === 'ai-me') await askAi('me');
     if (act === 'ai-profile') await askAi('profile');
     if (act === 'ai-cards') await askAi('cards');
@@ -750,7 +829,7 @@ async function onClick(event) {
     if (LISTS[kind] && verb === 'delete') {
         const items = scopeForCards(true)[LISTS[kind].key];
         const found = items.find(item => item.id === id);
-        if (!found || !await ctx().Popup.show.confirm(kind === 'word' ? '이 낱말을 지울까요?' : '말씨를 지울까요?', escape(LISTS[kind].title(found)))) return;
+        if (!found || !await ctx().Popup.show.confirm(kind === 'word' ? '이 낱말을 지울까요?' : '말씨를 지울까요?', escape(LISTS[kind].title(found)), ERASE)) return;
         items.splice(items.indexOf(found), 1);
         await saveCards();
         refreshPanel();

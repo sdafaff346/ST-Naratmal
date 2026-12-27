@@ -16,6 +16,8 @@ const PATTERNS = [
     '(?:</?[a-zA-Z][^<>]*>[ \\t]*)+',
 ];
 
+const PROSE = /^`(?!`)[^`\n{}<>=;]*(?:\p{L}[\p{L}'’]*[,.!?…]*\s+\p{L}[\p{L}'’]*[,.!?…]*\s+\p{L}|[\u3040-\u30ff\u3400-\u9fff]{4})[^`\n]*`$/u;
+
 function escapeRegExp(text) {
     return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -30,12 +32,14 @@ export function seal(source, skipTags = []) {
     // Custom patterns have no groups and go first, so the \1 back-reference stays valid.
     const pattern = new RegExp(['⟦\\d+⟧', ...custom, ...PATTERNS].join('|'), 'gi');
     const pieces = [];
-    const text = String(source).replace(pattern, match => {
+    const hide = value => value.replace(pattern, match => {
+        // Role-play often writes thoughts and phone messages between backticks; those are prose, not code.
+        if (PROSE.test(match)) return `\`${hide(match.slice(1, -1))}\``;
         const tail = match.match(/[ \t]+$/)?.[0] ?? '';
         pieces.push(tail ? match.slice(0, -tail.length) : match);
         return `${OPEN}${pieces.length - 1}${CLOSE}${tail}`;
     });
-    return { text, pieces };
+    return { text: hide(String(source)), pieces };
 }
 
 export function missingSeals(text, pieces) {
