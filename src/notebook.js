@@ -206,7 +206,7 @@ export async function scanAll(book) {
     const character = currentCharacter();
     if (!character || desk.job) return;
     const chat = ctx().getCurrentChatId();
-    const element = dialog(`<h3>AI 스캔</h3>
+    const element = dialog(`<h3>AI가 알아서 채우기</h3>
 <p class="nrt-hint">${escape(character.name)}의 설명, 로어북, 대화를 읽고 이 이야기만의 낱말과 인물의 말씨를 찾아요. 이미 적은 것은 빼고 새것만 찾아요.</p>
 <label class="nrt-tick"><input type="checkbox" data-want="words" checked><span>낱말</span></label>
 <label class="nrt-tick"><input type="checkbox" data-want="cards" checked><span>말씨</span></label>

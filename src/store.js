@@ -28,6 +28,8 @@ export const DEFAULTS = {
     skipTags: '',
     pony: 'move',
     theme: 'auto',
+    /** The three steps for someone who is new here. */
+    guide: true,
     /** Message icons kept outside the three dots, by name. */
     outside: '',
     inputIcon: true,

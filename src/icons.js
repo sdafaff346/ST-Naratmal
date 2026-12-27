@@ -3,14 +3,15 @@
 import { saveSettings, settings } from './store.js';
 import { HAT } from './mascot.js';
 
-/** In the order they stand: shape, title, and the name used in the settings. SillyTavern keeps an eye and a copy icon behind the dots for other things. */
+/** In the order they stand: shape, title, and the name and explanation used in the settings. SillyTavern keeps an eye and a copy icon behind the dots for other things. */
 export const ICONS = {
-    hat: ['', '나랏말로 번역', '번역하고 펼치기'],
-    view: ['fa-right-left', '원문 보기', '원문 보기'],
-    again: ['fa-rotate-right', '다시 번역', '다시 번역'],
-    another: ['fa-table-columns', '하나 더 받아 고르기', '하나 더 받아 고르기'],
-    copy: ['fa-clipboard', '보이는 글 복사', '보이는 글 복사'],
-    remove: ['fa-eraser', '번역 지우기', '번역 지우기'],
+    hat: ['', '나랏말로 번역', '번역하기', '누르면 번역해요. 번역한 뒤에는 원문과 번역을 문단마다 펼쳐 보고 고쳐요.'],
+    view: ['fa-right-left', '원문 보기', '원문 보기', '원문과 번역을 바꿔 봐요.'],
+    again: ['fa-rotate-right', '다시 번역', '다시 번역', '번역이 마음에 안 들 때 새로 옮겨요.'],
+    another: ['fa-table-columns', '하나 더 받아 고르기', '하나 더 받아 고르기', '번역을 하나 더 받아 나란히 놓고 골라요.'],
+    word: ['fa-book', '사전에 넣기', '사전에 넣기', '원문과 번역에서 낱말을 하나씩 눌러 서책에 적어요.'],
+    copy: ['fa-clipboard', '보이는 글 복사', '보이는 글 복사', '지금 보이는 글을 복사해요.'],
+    remove: ['fa-eraser', '번역 지우기', '번역 지우기', '번역만 지우고 원문은 남겨요.'],
 };
 
 export const outside = () => settings().outside.split(',').filter(key => Object.hasOwn(ICONS, key));

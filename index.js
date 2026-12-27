@@ -7,7 +7,7 @@ import { adopt } from './src/records.js';
 import { askAgain, createPanel, refreshCount, refreshPanel, runBulk } from './src/panel.js';
 import { copy } from './src/parts.js';
 import { askRemove } from './src/vault.js';
-import { again, createCatcher, foldAll, followSheet, pressHat, pressMore, whenOutdated } from './src/sheet.js';
+import { again, foldAll, followSheet, pickWord, pressHat, pressMore, whenOutdated } from './src/sheet.js';
 
 function markAll() {
     const { chat } = ctx();
@@ -41,6 +41,8 @@ async function onClick(event) {
         cancel(message);
     } else if (target.matches('.nrt-again')) {
         await again(message);
+    } else if (target.matches('.nrt-word')) {
+        await pickWord(message);
     } else if (target.matches('.nrt-another')) {
         if (recordOf(message)) pressMore(message, element);
     } else {
@@ -135,7 +137,6 @@ ctx().eventSource.on(ctx().eventTypes.APP_READY, () => {
     placeIcons(document.getElementById('message_template') ?? document.createElement('div'));
     createPanel();
     createInputButton();
-    createCatcher();
     whenOutdated(askAgain);
     whenChanged(message => {
         followSheet(message);

@@ -29,7 +29,7 @@ export function splitText(text, limit = CHUNK) {
     return parts;
 }
 
-const CUT = '답이 계속 중간에 끊겨요. 모델이 생각하는 데 길이를 다 쓴 것 같아요. 세부 설정에서 응답 길이를 늘리거나, 프리셋의 추론 강도를 낮춰 주세요.';
+const CUT = '답이 계속 중간에 끊겨요. 모델이 생각하는 데 길이를 다 쓴 것 같아요. 나랏말 설정의 ‘세부’에서 응답 길이를 늘리거나, 프리셋의 추론 강도를 낮춰 주세요.';
 
 /** cut: the answer stopped before its closing tag. */
 export function parseReply(reply) {

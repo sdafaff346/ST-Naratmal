@@ -35,7 +35,7 @@ ${notes(record)}`;
 function askView({ record }) {
     const now = record.style ?? settings().style;
     return `<p>지금 번역 옆에 놓을 번역을 하나 더 받아요. 마음에 드는 문단만 골라 쓸 수 있어요.</p>
-<div class="nrt-pair">${field('번역 방식', `<select class="text_pole" data-ask="style">${options(styleNames, now === 'vivid' ? 'natural' : 'vivid')}</select>`)}${field('모델', `<select class="text_pole" data-ask="profile">${options(modelChoices({ '': '지금 연결된 모델' }, settings().profile), settings().profile)}</select>`)}</div>
+<div class="nrt-pair">${field('번역 느낌', `<select class="text_pole" data-ask="style">${options(styleNames, now === 'vivid' ? 'natural' : 'vivid')}</select>`)}${field('모델', `<select class="text_pole" data-ask="profile">${options(modelChoices({ '': '지금 연결된 모델' }, settings().profile), settings().profile)}</select>`)}</div>
 <div class="nrt-row">${mainButton('get', '받기')}${button('back', '그만두기')}</div>`;
 }
 
@@ -215,45 +215,46 @@ export function foldAll() {
 
 // ---- picking a word out of the text
 
-const flat = text => stripMarkers(text).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-
 /** Pieces of a text that can be tapped, with what lies between them. */
 function tokens(text, language) {
     if (typeof Intl.Segmenter !== 'function') return text.split(/([\s"“”.,!?…*]+)/).filter(Boolean).map(piece => ({ piece, word: /[\p{L}\p{N}]/u.test(piece) }));
     return [...new Intl.Segmenter(language, { granularity: 'word' }).segment(text)].map(({ segment, isWordLike }) => ({ piece: segment, word: isWordLike }));
 }
 
-/** Words in a row; tapping one and then another takes everything between them. */
-function tappable(holder, text, onPick) {
-    const pieces = tokens(text);
-    holder.innerHTML = pieces.map(({ piece, word }, index) => word ? `<button type="button" data-token="${index}" aria-pressed="false">${escape(piece)}</button>` : escape(piece)).join('');
-    let from = -1;
-    let to = -1;
+const tapRow = (text, side, part) => tokens(stripMarkers(text)).map(({ piece, word }) => word ? `<button type="button" data-side="${side}" data-part="${part}" aria-pressed="false">${escape(piece)}</button>` : escape(piece)).join('');
+
+/** Tapping a word takes it; tapping the word right beside it takes both. */
+function tappable(holder, onPick) {
+    const picked = {};
     holder.addEventListener('click', ({ target }) => {
-        const at = Number(target.dataset?.token ?? -1);
-        if (at < 0) return;
-        if (from < 0 || (at >= from && at <= to)) from = to = at;
-        else [from, to] = [Math.min(from, at), Math.max(to, at)];
-        for (const item of holder.querySelectorAll('[data-token]')) item.setAttribute('aria-pressed', String(item.dataset.token >= from && Number(item.dataset.token) <= to));
-        onPick(pieces.slice(from, to + 1).map(item => item.piece).join('').trim());
+        const word = target.closest('button');
+        if (!word) return;
+        const { side, part } = word.dataset;
+        const row = [...word.parentElement.querySelectorAll('button')];
+        const at = row.indexOf(word);
+        const old = picked[side]?.part === part ? picked[side] : null;
+        const now = picked[side] = old && at === old.to + 1 ? { ...old, to: at } : old && at === old.from - 1 ? { ...old, from: at } : { part, from: at, to: at };
+        for (const item of holder.querySelectorAll(`button[data-side="${side}"]`)) item.setAttribute('aria-pressed', 'false');
+        for (const item of row.slice(now.from, now.to + 1)) item.setAttribute('aria-pressed', 'true');
+        const range = document.createRange();
+        range.setStartBefore(row[now.from]);
+        range.setEndAfter(row[now.to]);
+        onPick(side, range.toString().replace(/\s+/g, ' ').trim());
     });
 }
 
-/** Offers the paragraph on the other side, so the matching words can be tapped instead of typed. */
-async function catchWord(message, text, side) {
+/** Shows the message and its translation side by side; a word is tapped in each instead of being selected or typed. */
+export async function pickWord(message) {
     const record = recordOf(message);
     if (!record) return;
     const [source, now] = align(message.mes, record.text);
-    const [here, there] = side === 'target' ? [now, source] : [source, now];
-    const at = here.parts.findIndex(part => flat(part).includes(flat(text)));
-    const other = stripMarkers(at >= 0 ? there.parts[at] : there.parts.join('\n\n')).slice(0, 3000);
-    const missing = side === 'target' ? 'source' : 'target';
     // In a group the word goes to whoever is speaking here.
     const speakers = speakersOf(message);
     if (speakers.length === 1) desk.member = speakers[0].avatar;
-    const start = newWord({ [side]: text });
-    const element = dialog(`<h3>사전에 넣기</h3><p class="nrt-hint">${side === 'target' ? '원문' : '번역'}에서 짝이 되는 말을 눌러 주세요. 여러 낱말이면 처음과 끝을 눌러요.</p><div class="nrt-tokens"></div>${wordForm(start)}${bookField(ctx().getCurrentChatId() ? 'character' : 'common')}`);
-    tappable(element.querySelector('.nrt-tokens'), other, picked => { element.querySelector(`[data-field="${missing}"]`).value = picked; });
+    const start = newWord({});
+    const element = dialog(`<h3>사전에 넣기</h3><p class="nrt-hint">원문 낱말과 그 번역을 하나씩 눌러 주세요. 다음부터 늘 그 말로 옮겨요. 두 낱말이면 바로 옆 낱말도 이어서 눌러요.</p>
+<ol class="nrt-tokens">${source.parts.map((part, index) => `<li><p>${tapRow(part, 'source', index)}</p><p>${tapRow(now.parts[index], 'target', index)}</p></li>`).join('')}</ol>${wordForm(start)}${bookField(ctx().getCurrentChatId() ? 'character' : 'common')}`);
+    tappable(element.querySelector('.nrt-tokens'), (side, text) => { element.querySelector(`[data-field="${side}"]`).value = text; });
     const entry = await addWord(element, start);
     if (!entry) return;
     const wrong = [...outdated().entries()].filter(([, reasons]) => reasons.some(reason => reason.endsWith(` → ${entry.target.split(',')[0].trim()}`))).map(([item]) => item);
@@ -264,61 +265,3 @@ async function catchWord(message, text, side) {
 /** Set by the panel: asks which of these to translate again. */
 let askAgain = async () => {};
 export const whenOutdated = action => { askAgain = action; };
-
-let catcher = null;
-let resting = 0;
-
-function selected() {
-    const selection = document.getSelection();
-    if (!settings().enabled || !selection || selection.isCollapsed || !selection.rangeCount) return null;
-    const range = selection.getRangeAt(0);
-    const parent = range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement;
-    const place = parent?.closest('#chat .mes[mesid] :is(.mes_text, .nrt-from)');
-    if (!place) return null;
-    const message = ctx().chat[Number(place.closest('.mes').getAttribute('mesid'))];
-    const record = recordOf(message);
-    if (record?.direction !== 'in') return null;
-    const piece = range.cloneContents();
-    piece.querySelectorAll('.nrt-fn, .custom-nrt-fn').forEach(item => item.remove());
-    const text = piece.textContent.replace(/\s+/g, ' ').trim();
-    if (!text || text.length > 60 || !/\p{L}/u.test(text)) return null;
-    const side = place.matches('.nrt-from') || record.view === 'original' ? 'source' : 'target';
-    return { message, text, side, box: range.getBoundingClientRect() };
-}
-
-function offer() {
-    const found = selected();
-    if (!found) return void (catcher.hidden = true);
-    catcher.hidden = false;
-    const { width, height } = catcher.getBoundingClientRect();
-    const { box } = found;
-    // Below the words: phones put their own menu above.
-    const top = box.bottom + 10 + height < innerHeight ? box.bottom + 10 : box.top - height - 10;
-    catcher.style.left = `${Math.max(8, Math.min(innerWidth - width - 8, box.left + box.width / 2 - width / 2))}px`;
-    catcher.style.top = `${Math.max(8, top)}px`;
-}
-
-/** The small button that follows a selection inside a translated message. */
-export function createCatcher() {
-    catcher = document.createElement('button');
-    catcher.type = 'button';
-    catcher.id = 'nrt-catch';
-    catcher.textContent = '사전에 넣기';
-    catcher.hidden = true;
-    document.body.append(catcher);
-    // Pressing the button must not clear the selection it is about.
-    catcher.addEventListener('pointerdown', event => event.preventDefault());
-    catcher.addEventListener('mousedown', event => event.preventDefault());
-    catcher.addEventListener('click', () => {
-        const found = selected();
-        catcher.hidden = true;
-        document.getSelection()?.removeAllRanges();
-        if (found) catchWord(found.message, found.text, found.side);
-    });
-    document.addEventListener('selectionchange', () => {
-        clearTimeout(resting);
-        resting = setTimeout(offer, 250);
-    });
-    document.getElementById('chat')?.addEventListener('scroll', () => { catcher.hidden = true; }, { passive: true });
-}
-

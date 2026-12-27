@@ -82,7 +82,7 @@ export function markButtons(element, message) {
     view.title = original ? (own ? '내가 쓴 글 보기' : '번역 보기') : (own ? '보낸 글 보기' : '원문 보기');
     view.setAttribute('aria-label', view.title);
     view.classList.toggle('nrt-on', Boolean(original));
-    for (const extra of element.querySelectorAll('.nrt-extra')) extra.hidden = !record || Boolean(message.is_system) || (own && extra.matches('.nrt-another'));
+    for (const extra of element.querySelectorAll('.nrt-extra')) extra.hidden = !record || Boolean(message.is_system) || (own && extra.matches('.nrt-another, .nrt-word'));
 }
 
 function drop(message) {
