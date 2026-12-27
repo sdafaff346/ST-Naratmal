@@ -146,6 +146,20 @@ export async function applyRecords(file, replace) {
     return count;
 }
 
+// ---- earlier translations
+
+export const countPast = () => everySlot().reduce((sum, slot) => sum + (ours(slot)?.past?.length ?? 0), 0);
+
+export async function clearPast() {
+    for (const slot of everySlot()) {
+        const record = ours(slot);
+        if (!record?.past?.length) continue;
+        record.past = [];
+        syncLive(slot);
+    }
+    await finish();
+}
+
 // ---- reset
 
 export function countRecords() {

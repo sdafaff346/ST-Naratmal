@@ -66,7 +66,35 @@ const NAMES = {
     en: ['english', '영어', 'en'],
     ja: ['japanese', '일본어', 'ja', '日本語'],
     zh: ['chinese', '중국어', 'zh', '中文'],
+    fr: ['french', '프랑스어'],
+    de: ['german', '독일어'],
+    es: ['spanish', '스페인어'],
+    pt: ['portuguese', '포르투갈어'],
+    it: ['italian', '이탈리아어'],
+    id: ['indonesian', '인도네시아어'],
+    vi: ['vietnamese', '베트남어'],
+    ru: ['russian', '러시아어'],
+    th: ['thai', '태국어'],
 };
+
+/** Small words that carry every sentence of a language written in Latin letters. */
+const SMALL = Object.fromEntries(Object.entries({
+    en: 'the and you that is was with for this have not are of to in my your it he she they we what',
+    fr: 'le la les un une des du de et est je tu il elle nous vous ne pas que qui dans pour sur avec ce cette mon ton son',
+    de: 'der die das und ist ich du er sie es wir nicht ein eine den dem mit auf zu für von war habe hat auch noch',
+    es: 'el la los las un una de y es yo tú que no en por para con su mi está pero como más qué lo se',
+    pt: 'o a os as um uma de e é eu você que não em por para com seu minha está mas como mais do da no na',
+    it: 'il lo la gli un una di e è io tu che non in per con suo mia sono ma come più del della nel ho',
+    id: 'yang dan di ke dari ini itu aku kamu dia tidak dengan untuk ada saya kau akan sudah adalah pada',
+}).map(([code, words]) => [code, new Set(words.split(' '))]));
+
+/** The Latin-letter language whose small words fill the text most, or '' when none stands out. */
+function latinLanguage(text) {
+    const words = text.toLowerCase().match(/\p{L}+/gu) ?? [];
+    if (words.length < 3) return '';
+    const [best, next] = Object.entries(SMALL).map(([code, small]) => ({ code, share: words.filter(word => small.has(word)).length / words.length })).sort((a, b) => b.share - a.share);
+    return best.share >= .2 && best.share > next.share ? best.code : '';
+}
 
 export function languageCode(name) {
     const value = String(name).trim().toLowerCase();
@@ -84,6 +112,10 @@ export function isAlready(text, target) {
     if (target === 'ja') return c.kana / c.letters > 0.3;
     if (target === 'zh') return c.kana === 0 && c.han / c.letters > 0.8;
     if (target === 'en') return detectLanguages(text).join() === 'en';
+    if (target === 'ru') return count(text, /\p{Script=Cyrillic}/gu) / c.letters > 0.8;
+    if (target === 'th') return count(text, /\p{Script=Thai}/gu) / count(text, /[\p{L}\p{M}]/gu) > 0.7;
+    if (target === 'vi') return c.latin / c.letters > 0.8 && count(text, /[ăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/gi) / c.letters > 0.08;
+    if (Object.hasOwn(SMALL, target)) return c.latin / c.letters > 0.8 && latinLanguage(text) === target;
     return false;
 }
 

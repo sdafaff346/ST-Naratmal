@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyBackup, countBackup, makeBackup, readBackup } from '../src/backup.js';
+import { addMissing, applyBackup, countBackup, makeBackup, makeShare, readBackup, readShare } from '../src/backup.js';
 import { characterScope, settings } from '../src/store.js';
 import { newCard } from '../src/cards.js';
 import { newWord } from '../src/words.js';
@@ -56,4 +56,20 @@ test('switches of older versions turn into the ones that replaced them', () => {
     assert.deepEqual(from({ freedom: 1, humor: 'bold' }), ['close', false, 'move', 'few', 'tap']);
     assert.deepEqual(from({ freedom: 3 }), ['vivid', false, 'move', 'few', 'tap']);
     assert.ok(!('freedom' in extensionSettings.naratmal));
+});
+
+test('a shared notebook leaves out what is personal and only fills gaps', () => {
+    const scope = characterScope('Shared.png', true);
+    scope.cards.push(newCard({ name: 'Mabel', level: '해체' }), newCard({ name: '{{user}}', level: '반말' }));
+    scope.words.push(newWord({ source: 'Night Oven', target: '밤의 화덕' }));
+    scope.fixes.push({ before: '빵', after: '식빵' });
+    const book = readShare(makeShare(scope));
+    assert.deepEqual([book.cards.map(card => card.name), book.words.length, book.fixes], [['Mabel'], 1, []]);
+    const mine = characterScope('Mine.png', true);
+    mine.words.push(newWord({ source: 'Night Oven', target: '야간 화덕' }));
+    addMissing(mine, book);
+    assert.equal(mine.words[0].target, '야간 화덕');
+    assert.deepEqual([mine.words.length, mine.cards.length], [1, 1]);
+    assert.throws(() => readShare(makeBackup()), /서책 파일이 아니에요/);
+    assert.throws(() => readBackup(makeShare(scope)), /백업 파일이 아니에요/);
 });

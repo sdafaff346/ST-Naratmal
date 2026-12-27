@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyRecords, adoptForeign, clearForeign, countForeign, makeRecords, matchRecords, readRecords, wipeRecords } from '../src/records.js';
+import { applyRecords, adoptForeign, clearForeign, clearPast, countForeign, countPast, makeRecords, matchRecords, readRecords, wipeRecords } from '../src/records.js';
 import { hash } from '../src/hash.js';
-import { isUnwanted, removeTranslations, saveEdit, translated, untranslated } from '../src/messages.js';
+import { isUnwanted, removeTranslations, restoreTranslations, saveEdit, translateMessage, translated, untranslated } from '../src/messages.js';
 import { newCard, useCharMacro, withNames } from '../src/cards.js';
 import { languages } from '../src/store.js';
 
@@ -128,4 +128,63 @@ test('a footnote whose number was deleted by hand goes away', async () => {
     assert.deepEqual(chat[0].extra.naratmal.footnotes, ['옛날 밀이에요.']);
     assert.equal(chat[0].extra.naratmal.past[0].footnotes.length, 2);
     delete extensionSettings.naratmal;
+});
+
+test('a removed translation comes back, unless the text changed meanwhile', async () => {
+    chat = [reply('Warm bread.', record('Warm bread.', '따뜻한 빵.')), mine('Good morning.', record('Good morning.', '좋은 아침.', { direction: 'out' })), reply('Cold tea.', record('Cold tea.', '식은 차.'))];
+    const gone = [];
+    assert.equal(await removeTranslations([...chat], gone), 3);
+    assert.equal(chat[1].mes, '좋은 아침.');
+    chat[2].mes = 'Hot tea.';
+    assert.equal(await restoreTranslations(gone), 2);
+    assert.equal(chat[0].extra.display_text, '따뜻한 빵.');
+    assert.equal(isUnwanted(chat[0]), false);
+    assert.equal(chat[1].mes, 'Good morning.');
+    assert.equal(chat[1].extra.display_text, '좋은 아침.');
+    assert.equal(chat[2].extra.naratmal, undefined);
+});
+
+test('earlier translations can be emptied alone', async () => {
+    chat = [reply('Warm bread.', record('Warm bread.', '따뜻한 빵.', { past: [{ text: '더운 빵.' }, { text: '빵.' }] }))];
+    assert.equal(countPast(), 2);
+    await clearPast();
+    assert.equal(countPast(), 0);
+    assert.equal(chat[0].extra.display_text, '따뜻한 빵.');
+    assert.deepEqual(chat[0].swipe_info[0].extra.naratmal.past, []);
+});
+
+test('own words changed by hand are translated again; a failure changes nothing', async () => {
+    const context = SillyTavern.getContext;
+    let answer = '<translation>Good evening.</translation>';
+    const asked = [];
+    SillyTavern.getContext = () => ({ ...context(), name1: 'Baker', characters: [], generateRaw: async ({ prompt }) => { asked.push(prompt[1].content); return answer; } });
+    chat = [mine('Good morning.', record('Good morning.', '좋은 아침.', { direction: 'out' }))];
+    assert.equal(await translateMessage(chat[0], { force: true, typed: '좋은 저녁이에요.' }), 'done');
+    assert.match(asked[0], /좋은 저녁이에요/);
+    assert.equal(chat[0].mes, 'Good evening.');
+    assert.equal(chat[0].extra.display_text, '좋은 저녁이에요.');
+    answer = '';
+    const { error } = console;
+    console.error = () => {};
+    assert.equal(await translateMessage(chat[0], { force: true, typed: '잘 자요.' }), 'failed');
+    console.error = error;
+    assert.equal(chat[0].mes, 'Good evening.');
+    assert.equal(chat[0].extra.display_text, '좋은 저녁이에요.');
+    SillyTavern.getContext = context;
+});
+
+test('the spare model is asked when the usual one refuses', async () => {
+    const context = SillyTavern.getContext;
+    const used = [];
+    extensionSettings.naratmal = { profile: 'a', spare: 'b' };
+    SillyTavern.getContext = () => ({ ...context(), name1: 'Baker', characters: [], ConnectionManagerRequestService: {
+        getSupportedProfiles: () => [{ id: 'a' }, { id: 'b' }],
+        sendRequest: async id => { used.push(id); return { content: id === 'a' ? '죄송하지만 번역해 드릴 수 없어요.' : '<translation>빵이 다 탔다고 소리쳤다.</translation>' }; },
+    } });
+    chat = [reply('She shouted that the bread was burnt.')];
+    assert.equal(await translateMessage(chat[0], { force: true }), 'done');
+    assert.deepEqual(used, ['a', 'a', 'b']);
+    assert.equal(chat[0].extra.display_text, '빵이 다 탔다고 소리쳤다.');
+    delete extensionSettings.naratmal;
+    SillyTavern.getContext = context;
 });

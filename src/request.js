@@ -1,4 +1,4 @@
-import { ctx, settings } from './store.js';
+import { chatScope, ctx, settings } from './store.js';
 
 export function profiles() {
     try {
@@ -12,6 +12,13 @@ export function profiles() {
 export function helperProfile() {
     const { helper, profile } = settings();
     return helper === 'current' ? '' : helper || profile;
+}
+
+/** Tried when the translation model fails: null when there is none, '' is SillyTavern's own connection. */
+export function spareProfile() {
+    const { spare, profile } = settings();
+    const model = spare === 'current' ? '' : spare;
+    return !spare || model === profile ? null : model;
 }
 
 const abortError = () => Object.assign(new Error('취소했어요.'), { name: 'AbortError' });
@@ -30,7 +37,9 @@ function explain(error) {
         [/\b401\b|unauthorized|invalid api key/i, 'API 키가 맞지 않아요. 커넥션 프로필을 확인해 주세요.'],
         [/failed to fetch|econnrefused|enotfound/i, '모델 서버에 연결하지 못했어요.'],
     ].find(([pattern]) => pattern.test(detail))?.[1];
-    return Object.assign(new Error(known ? `${known} (${detail.slice(0, 300)})` : detail.slice(0, 300)), { request: true });
+    // Worth another try in a moment; an empty wallet or a used-up day is not.
+    const busy = /\b(?:429|502|503|504|529)\b|too many requests|rate limit|overloaded|service unavailable|bad gateway/i.test(detail) && !/insufficient|billing|credit|balance|per day|daily|quota/i.test(detail);
+    return Object.assign(new Error(known ? `${known} (${detail.slice(0, 300)})` : detail.slice(0, 300)), { request: true, busy });
 }
 
 /** Room for a model that thinks before it answers: its thoughts use up the same allowance. */
@@ -80,29 +89,86 @@ async function send(messages, profile, signal, longer) {
     return context.generateRaw({ prompt: messages, responseLength: maxTokens, trimNames: false });
 }
 
+/** About how many tokens a text takes: a Korean, Japanese or Chinese letter nearly one each, others four letters to one. */
+export function roughTokens(text) {
+    const wide = (text.match(/[\u1100-\u11ff\u3040-\u30ff\u3130-\u318f\u3400-\u9fff\uac00-\ud7af]/g) ?? []).length;
+    return Math.round(wide * .9 + (text.length - wide) / 4);
+}
+
+/** Adds one call to the tally of the chat it was made in. It is saved together with the chat. */
+function tally(chat, messages, reply) {
+    if (!chat || ctx().getCurrentChatId?.() !== chat) return;
+    const scope = chatScope(true);
+    const { calls = 0, sent = 0, got = 0 } = scope.used ?? {};
+    scope.used = { calls: calls + 1, sent: sent + messages.reduce((sum, { content }) => sum + roughTokens(content), 0), got: got + roughTokens(String(reply ?? '')) };
+}
+
+/** SillyTavern's own connection only listens to its stop event; a running reply of the AI must not be stopped with it. */
+function stopCurrent() {
+    const { eventSource, eventTypes, isGenerating } = ctx();
+    if (eventTypes?.GENERATION_STOPPED && !isGenerating?.()) eventSource.emit(eventTypes.GENERATION_STOPPED);
+}
+
+/** Seconds to wait before a busy model is asked again. */
+export const WAITS = [5, 15];
+
+function pause(seconds, signal) {
+    return new Promise((resolve, reject) => {
+        const stop = () => {
+            clearTimeout(timer);
+            reject(abortError());
+        };
+        const timer = setTimeout(() => {
+            signal?.removeEventListener('abort', stop);
+            resolve();
+        }, seconds * 1000);
+        signal?.addEventListener('abort', stop, { once: true });
+    });
+}
+
 /**
- * One model call with timeout and cancel. The current-connection path cannot be cut off, so its late answer is ignored.
- * @param {{longer?: boolean}} options longer: the answer before this one was cut off
+ * One answer from a model.
+ * @param {{longer?: boolean, patient?: boolean, onWait?: (seconds: number) => void}} options longer: the answer before this one was cut off. patient: a busy model is asked again after a while
  */
-export async function request(messages, signal, profile = settings().profile, { longer = false } = {}) {
+export async function request(messages, signal, profile = settings().profile, { longer = false, patient = true, onWait = () => {} } = {}) {
+    for (let turn = 0; ; turn++) {
+        try {
+            return await call(messages, signal, profile, longer);
+        } catch (error) {
+            if (!error.busy || !patient || turn >= WAITS.length) throw error;
+            onWait(WAITS[turn]);
+            await pause(WAITS[turn], signal);
+            onWait(0);
+        }
+    }
+}
+
+/** One model call with timeout and cancel. */
+async function call(messages, signal, profile, longer) {
     if (signal?.aborted) throw abortError();
+    const chat = ctx().getCurrentChatId?.();
     const controller = new AbortController();
+    const halt = () => {
+        controller.abort();
+        if (!profile) stopCurrent();
+    };
     const seconds = settings().timeout;
     let timer;
     let onAbort;
     const stop = new Promise((_, reject) => {
         timer = setTimeout(() => {
             reject(Object.assign(new Error(`${seconds}초 동안 답이 없어서 멈췄어요.`), { request: true }));
-            controller.abort();
+            halt();
         }, seconds * 1000);
         onAbort = () => {
             reject(abortError());
-            controller.abort();
+            halt();
         };
         signal?.addEventListener('abort', onAbort, { once: true });
     });
     try {
         const reply = await Promise.race([send(messages, profile, controller.signal, longer || needsLong.has(profile)).catch(error => { throw explain(error); }), stop]);
+        tally(chat, messages, reply);
         if (longer) needsLong.add(profile);
         return reply;
     } finally {

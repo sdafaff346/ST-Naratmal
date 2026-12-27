@@ -21,6 +21,7 @@ export const DEFAULTS = {
     review: false,
     profile: '',
     helper: '',
+    spare: '',
     maxTokens: 8192,
     timeout: 180,
     contextCount: 2,

@@ -57,6 +57,22 @@ export function readForm(element) {
     return values;
 }
 
+/** Phones that open SillyTavern over plain http have no clipboard API, so an invisible box does it there. */
+export async function copy(text) {
+    try {
+        await navigator.clipboard.writeText(text);
+        return true;
+    } catch { /* The old way below. */ }
+    const box = document.createElement('textarea');
+    box.value = text;
+    box.style.cssText = 'position:fixed;top:0;opacity:0';
+    document.body.append(box);
+    box.select();
+    const done = document.execCommand('copy');
+    box.remove();
+    return done;
+}
+
 export function saveFile(name, content) {
     const link = document.createElement('a');
     link.href = URL.createObjectURL(new Blob([content], { type: 'application/json' }));

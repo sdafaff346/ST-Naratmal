@@ -1,9 +1,10 @@
 // Keeping and clearing: translation records, what other translators left, backups and the reset.
 
 import { KEY, ctx, saveChatScope, saveSettings, settings } from './store.js';
-import { adoptForeign, applyRecords, clearForeign, countForeign, countRecords, makeRecords, matchRecords, readRecords, wipeRecords } from './records.js';
-import { recordOf, removeTranslations, translated } from './messages.js';
-import { applyBackup, countBackup, makeBackup, readBackup } from './backup.js';
+import { adoptForeign, applyRecords, clearForeign, clearPast, countForeign, countPast, countRecords, makeRecords, matchRecords, readRecords, wipeRecords } from './records.js';
+import { recordOf, removeTranslations, restoreTranslations, translated } from './messages.js';
+import { addMissing, applyBackup, countBackup, makeBackup, makeShare, readBackup, readShare } from './backup.js';
+import { BOOKS, openBook, saveBook } from './notebook.js';
 import { stripMarkers } from './footnotes.js';
 import { ERASE, button, dialog, field, options, pickMessages, popup, saveFile } from './parts.js';
 
@@ -14,11 +15,13 @@ function recordsPart() {
     const mine = countRecords();
     const other = countForeign();
     const total = mine.char + mine.user;
+    const past = countPast();
     const left = other.char + other.user;
     return `<section class="nrt-group"><h4>이 채팅의 번역 ${total}개</h4>
 <p class="nrt-hint">파일로 받아 다른 기기나 복사한 채팅에 넣을 수 있어요. 원문이 똑같은 메시지를 찾아 넣어서 순서가 달라도 돼요.</p>
 <div class="nrt-row">${button('records-save', '기록 파일 받기', total ? '' : 'disabled')}${button('records-open', '기록 불러오기')}<input type="file" accept=".json,application/json" data-records hidden></div>
-<div class="nrt-row">${button('records-pick', '골라서 지우기', total ? '' : 'disabled')}${button('records-wipe', '모두 지우기', total ? '' : 'disabled')}</div></section>
+<div class="nrt-row">${button('records-pick', '골라서 지우기', total ? '' : 'disabled')}${button('records-wipe', '모두 지우기', total ? '' : 'disabled')}</div>
+${past ? `<div class="nrt-row">${button('records-past', `이전 번역 ${past}개만 비우기`)}</div>` : ''}</section>
 ${left ? `<section class="nrt-group"><h4>다른 확장이 남긴 번역 ${left}개</h4>
 <p class="nrt-hint">가져오면 나랏말에서 고칠 수 있고, 지우면 원문이 보여요.</p>
 <div class="nrt-row">${button('records-adopt', '나랏말로 가져오기')}${button('records-clear', '지우고 원문 보기')}</div></section>` : ''}`;
@@ -90,11 +93,23 @@ async function reset() {
     toastr.success('초기화했어요.', '나랏말');
 }
 
+/** Removes and offers the way back for a moment. */
+async function removeAndTell(messages) {
+    const gone = [];
+    const count = await removeTranslations(messages, gone);
+    if (!count) return;
+    toastr.success(`번역 ${count}개를 지웠어요. 누르면 되돌려요.`, '나랏말', { timeOut: 10000, onclick: async () => {
+        const back = await restoreTranslations(gone);
+        if (back) toastr.success(`번역 ${back}개를 되돌렸어요.`, '나랏말');
+        else toastr.info('그 사이 채팅이나 글이 바뀌어서 되돌리지 못했어요.', '나랏말');
+    } });
+}
+
 export async function askRemove(message) {
     const record = recordOf(message);
     if (!record) return;
-    if (!await ctx().Popup.show.confirm('이 번역을 지울까요?', `${record.direction === 'out' ? OWN_BACK : '원문만 남아요.'} 이전 번역도 함께 지워지고, 되돌릴 수 없어요.`, ERASE)) return;
-    await removeTranslations([message]);
+    if (!await ctx().Popup.show.confirm('이 번역을 지울까요?', `${record.direction === 'out' ? OWN_BACK : '원문만 남아요.'} 이전 번역도 함께 지워져요. 지운 뒤 뜨는 알림을 누르면 되돌려요.`, ERASE)) return;
+    await removeAndTell([message]);
 }
 
 async function pickRemove() {
@@ -103,9 +118,9 @@ async function pickRemove() {
     const rows = list.map(message => ({ message, text: stripMarkers(recordOf(message).text), group: recordOf(message).direction }));
     const chosen = await pickMessages({
         title: '지울 번역 고르기', ok: '고른 번역 지우기', noun: '번역', rows, groups: { in: 'AI 답변', out: '내 글' },
-        hint: `최근 메시지부터 보여요. 원문은 남고, 지운 번역은 되돌릴 수 없어요.${rows.some(row => row.group === 'out') ? ` ${OWN_BACK}` : ''}`,
+        hint: `최근 메시지부터 보여요. 원문은 남아요. 지운 뒤 뜨는 알림을 누르면 되돌려요.${rows.some(row => row.group === 'out') ? ` ${OWN_BACK}` : ''}`,
     });
-    if (chosen) toastr.success(`번역 ${await removeTranslations(chosen)}개를 지웠어요.`, '나랏말');
+    if (chosen) await removeAndTell(chosen);
 }
 
 async function wipeAll() {
@@ -116,6 +131,33 @@ async function wipeAll() {
     await wipeRecords();
     toastr.success('이 채팅의 번역을 모두 지웠어요.', '나랏말');
 }
+
+async function emptyPast() {
+    const chat = ctx().getCurrentChatId();
+    if (!await ctx().Popup.show.confirm('이전 번역만 비울까요?', `지금 보이는 번역은 그대로 두고, 메시지마다 보관한 이전 번역 ${countPast()}개를 지워요. 채팅 파일이 작아져요. 되돌릴 수 없어요.`, ERASE)) return;
+    if (ctx().getCurrentChatId() !== chat) return;
+    await clearPast();
+    toastr.success('이전 번역을 비웠어요.', '나랏말');
+}
+
+/** A notebook file from someone else, added to the notebook that is open. */
+export async function openShare(file, book) {
+    try {
+        const extra = readShare(await file.text());
+        const scope = openBook(book, true);
+        if (!await popup(dialog(`<h3>서책 불러오기</h3><p>낱말 ${extra.words.length}개, 말씨 ${extra.cards.length}개가 들어 있어요. ‘${BOOKS[book]}’ 서책에 없는 것만 더하고, 이미 적은 것은 그대로 둬요.</p>
+<p class="nrt-hint">지시문과 금지어는 비어 있는 칸에만 넣어요. 남이 쓴 지시문은 번역 모델에 그대로 전달되니 불러온 뒤 한 번 읽어 보세요.</p>`), '불러오기', { wide: false }).show()) return;
+        if (openBook(book, true) !== scope) throw new Error('그 사이 다른 채팅으로 옮겨서 불러오지 못했어요.');
+        const before = scope.words.length + scope.cards.length;
+        addMissing(scope, extra);
+        await saveBook(book);
+        toastr.success(`새로 ${scope.words.length + scope.cards.length - before}개를 더했어요.`, '나랏말');
+    } catch (error) {
+        fail(error);
+    }
+}
+
+export const saveShare = book => saveFile('naratmal-book', makeShare(openBook(book)));
 
 async function clearOthers() {
     const { char, user } = countForeign();
@@ -132,6 +174,7 @@ export const vaultActions = {
     'records-save': () => saveFile('naratmal-records', makeRecords().text),
     'records-pick': pickRemove,
     'records-wipe': wipeAll,
+    'records-past': emptyPast,
     'records-adopt': async () => toastr.success(`번역 ${await adoptForeign()}개를 가져왔어요.`, '나랏말'),
     'records-clear': clearOthers,
     'backup-save': () => saveFile('naratmal', makeBackup()),

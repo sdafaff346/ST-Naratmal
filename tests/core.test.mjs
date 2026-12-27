@@ -41,7 +41,7 @@ test('language detection', () => {
     assert.deepEqual(detectLanguages('... 123'), []);
     assert.equal(languageCode('한국어'), 'ko');
     assert.equal(languageCode('American English'), 'en');
-    assert.equal(languageCode('French'), 'other');
+    assert.equal(languageCode('French'), 'fr');
     assert.equal(isAlready('이미 한국어로 쓴 글이야.', 'ko'), true);
     assert.equal(looksUntranslated('I cannot help with that request.', 'ko'), true);
 });
@@ -145,4 +145,22 @@ test('prompt carries scope order, languages and cards', () => {
     assert.match(user.content, /\[common\]\nA\n\n\[character\]\nB\n\n\[chat\]\nC/);
     assert.match(user.content, /existing work: W/);
     assert.match(user.content, /Speech level: 해체/);
+});
+test('text already in the language of the AI is known in more languages', () => {
+    const lines = {
+        French: 'Je ne sais pas si le pain est encore chaud, mais tu peux entrer avec nous.',
+        German: 'Ich weiß nicht, ob das Brot noch warm ist, aber du kannst mit uns kommen.',
+        'Spanish (Spain)': 'No sé si el pan está caliente, pero puedes entrar con nosotros en la tienda.',
+        'Brazilian Portuguese': 'Eu não sei se o pão está quente, mas você pode entrar com a minha irmã.',
+        Italian: 'Non so se il pane è ancora caldo, ma tu puoi entrare con mio fratello.',
+        Indonesian: 'Saya tidak tahu apakah roti ini masih hangat, tapi kamu bisa masuk dengan aku.',
+        Russian: 'Я не знаю, тёплый ли ещё хлеб, но ты можешь войти.',
+        Vietnamese: 'Tôi không biết bánh mì còn nóng không, nhưng bạn có thể vào.',
+        Thai: 'ฉันไม่รู้ว่าขนมปังยังอุ่นอยู่ไหม แต่คุณเข้ามาได้',
+    };
+    for (const [name, line] of Object.entries(lines)) {
+        for (const other of Object.keys(lines)) assert.equal(isAlready(line, languageCode(other)), other === name, `${name} as ${other}`);
+        assert.equal(isAlready('The bread is still warm and you can come in with us.', languageCode(name)), false, name);
+        assert.equal(isAlready('빵은 아직 따뜻해.', languageCode(name)), false, name);
+    }
 });

@@ -26,9 +26,9 @@ ${record.past?.length ? `<section><h4>이전 번역</h4><ul class="nrt-past">${r
 
 function pairsView({ record, source, now }) {
     const own = record.direction === 'out';
-    return `<p class="nrt-hint">${own ? '위는 AI가 읽는 글, 아래는 내가 쓴 글이에요.' : `문단마다 원문과 번역이 짝지어 있어요. 번역을 누르면 바로 고칠 수 있어요.${record.footnotes?.length ? ' ⟦n1⟧은 역주 자리예요.' : ''}`}</p>
-<ol class="nrt-pairs">${source.parts.map((part, index) => `<li><p class="nrt-from">${escape(part)}</p>${own ? `<p class="nrt-to">${escape(now.parts[index])}</p>` : `<textarea class="nrt-to" rows="1" data-part="${index}" data-swipe-ignore="true" aria-label="${index + 1}번째 문단 번역">${escape(now.parts[index])}</textarea>`}</li>`).join('')}</ol>
-<div class="nrt-row nrt-keep" hidden>${mainButton('save', '고친 번역 저장')}</div>
+    return `<p class="nrt-hint">${own ? '위는 AI가 읽는 글, 아래는 내가 쓴 글이에요. 내가 쓴 글을 고치면 AI가 읽을 글도 다시 옮겨요.' : `문단마다 원문과 번역이 짝지어 있어요. 번역을 누르면 바로 고칠 수 있어요.${record.footnotes?.length ? ' ⟦n1⟧은 역주 자리예요.' : ''}`}</p>
+<ol class="nrt-pairs">${source.parts.map((part, index) => `<li><p class="nrt-from">${escape(part)}</p><textarea class="nrt-to" rows="1" data-part="${index}" data-swipe-ignore="true" aria-label="${index + 1}번째 문단 ${own ? '내가 쓴 글' : '번역'}">${escape(now.parts[index])}</textarea></li>`).join('')}</ol>
+<div class="nrt-row nrt-keep" hidden>${own ? mainButton('revise', '고친 글 다시 옮기기') : mainButton('save', '고친 번역 저장')}</div>
 ${notes(record)}`;
 }
 
@@ -71,7 +71,7 @@ function draw(state) {
 }
 
 const edited = ({ element, now }) => join({ parts: [...element.querySelectorAll('[data-part]')].map(area => area.value.replace(/\r\n?/g, '\n')), gaps: now.gaps }).replace(/\n{3,}/g, '\n\n').trim();
-const isDirty = state => state.view === 'pairs' && state.record.direction === 'in' && state.element.isConnected && edited(state) !== join(state.now).replace(/\n{3,}/g, '\n\n').trim();
+const isDirty = state => state.view === 'pairs' && state.element.isConnected && edited(state) !== join(state.now).replace(/\n{3,}/g, '\n\n').trim();
 
 function shut(message) {
     const state = open.get(message);
@@ -102,6 +102,11 @@ const ACTIONS = {
         if (!text) return void toastr.warning('빈 번역은 저장하지 않았어요.', '나랏말');
         await saveEdit(state.message, text);
         toastr.success(settings().learn ? '저장했어요. 다음 번역부터 이 말맛을 참고해요.' : '저장했어요.', '나랏말');
+    },
+    revise: async state => {
+        const typed = edited(state);
+        if (!typed) return void toastr.warning('빈 글로는 바꾸지 않았어요.', '나랏말');
+        if (!isBusy(state.message)) await translateMessage(state.message, { force: true, typed });
     },
     levels: async (_, target) => {
         target.disabled = true;

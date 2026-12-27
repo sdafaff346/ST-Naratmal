@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pack, scan } from '../src/analysis.js';
+import { bookNames, pack, scan } from '../src/analysis.js';
 import { parseReply } from '../src/engine.js';
 import { seal, unseal } from '../src/seal.js';
 import { parseJson } from '../src/cards.js';
@@ -74,4 +74,15 @@ test('prose between backticks is translated, code is not', () => {
 
 test('braces before the JSON do not break it', () => {
     assert.deepEqual(parseJson('Notes on {{user}}:\n{"cards":[]}'), { cards: [] });
+});
+
+test('lorebooks of the character, the chat and everywhere are found once each', async () => {
+    const before = globalThis.SillyTavern;
+    const commands = { getcharbook: { callback: async () => '["Bakery","Guild"]' }, getglobalbooks: { callback: async () => '["Town","Guild"]' } };
+    globalThis.SillyTavern = { getContext: () => ({ chatMetadata: { world_info: 'Tonight' }, SlashCommandParser: { commands } }) };
+    assert.deepEqual(await bookNames('a.png', 'Bakery'), ['Bakery', 'Guild', 'Tonight', 'Town']);
+    commands.getcharbook = undefined;
+    commands.getglobalbooks.callback = async () => { throw new Error('no'); };
+    assert.deepEqual(await bookNames('a.png', ''), ['Tonight']);
+    globalThis.SillyTavern = before;
 });

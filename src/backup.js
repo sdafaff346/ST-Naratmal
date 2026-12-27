@@ -6,13 +6,13 @@ import { newCard, sameCard } from './cards.js';
 import { newWord, sameWord } from './words.js';
 
 const APP = 'naratmal-backup';
-const APART = ['profile', 'helper', 'common', 'characters'];
+const APART = ['profile', 'helper', 'spare', 'common', 'characters'];
 const CHOICES = { theme: ['auto', 'light', 'dark'], footnotes: ['off', 'few', 'many'], style: STYLES, pony: ['move', 'still', 'off'], footnoteMode: ['tap', 'below', 'end'] };
 const BOT = { origin: ['original', 'fan'], type: ['single', 'multi', 'sim', 'rpg'] };
 const isObject = value => value && typeof value === 'object' && !Array.isArray(value);
 
 export function makeBackup() {
-    const { profile, helper, common, characters, ...general } = settings();
+    const { profile, helper, spare, common, characters, ...general } = settings();
     return JSON.stringify({ app: APP, version: 1, settings: general, common, characters }, null, 2);
 }
 
@@ -57,7 +57,29 @@ export function countBackup({ common, characters }) {
     return { characters: characters.length, cards: sum('cards'), words: sum('words') };
 }
 
-function addMissing(scope, extra) {
+const BOOK = 'naratmal-book';
+
+/** One notebook as a file for others. What the user wrote about themselves or rewrote by hand stays home. */
+export function makeShare(scope) {
+    const { fixes, ...book } = cleanScope(scope);
+    book.cards = book.cards.filter(card => card.name !== '{{user}}');
+    return JSON.stringify({ app: BOOK, version: 1, book }, null, 2);
+}
+
+export function readShare(text) {
+    let data;
+    try {
+        data = JSON.parse(text);
+    } catch {
+        throw new Error('파일이 깨졌거나 서책 파일이 아니에요.');
+    }
+    if (!isObject(data) || data.app !== BOOK) throw new Error('나랏말 서책 파일이 아니에요.');
+    if (data.version !== 1) throw new Error('더 새로운 나랏말에서 만든 서책이에요. 나랏말을 먼저 업데이트해 주세요.');
+    return { ...cleanScope(data.book), fixes: [] };
+}
+
+/** Fills only the gaps of a notebook. */
+export function addMissing(scope, extra) {
     for (const key of SCOPE_TEXTS) if (!scope[key].trim()) scope[key] = extra[key];
     if (!scope.bot.origin && !scope.bot.type) scope.bot = extra.bot;
     scope.fixes.push(...extra.fixes.filter(item => !scope.fixes.some(old => old.before === item.before)));

@@ -9,7 +9,7 @@ import { bulkRunning, outdated, ownTurns, recordOf, showAll, stopBulk, translate
 import { stripMarkers } from './footnotes.js';
 import { BOOKS, ORIGINS, OWN_NEEDED, SWEAR, TYPES, WORD_KINDS, canOpen, clearItems, currentCharacter, desk, draftOwn, editItem, openBook, removeItem, saveBook, scanAll } from './notebook.js';
 import { STYLE, button, dialog, escape, field, mainButton, modelChoices, options, pickMessages, pony, popup, styleNames } from './parts.js';
-import { openBackup, openRecords, vaultActions, vaultPage } from './vault.js';
+import { openBackup, openRecords, openShare, saveShare, vaultActions, vaultPage } from './vault.js';
 
 const TEXTS = {
     instruction: ['답변 번역 지시문', '예: 지문은 “-다”로 끝내 줘.', 4],
@@ -104,7 +104,16 @@ ${group('화면 색', segments('theme', '화면 색', SHADES))}`;
 const languagePage = () => `${group(inChat() ? '이 채팅' : '', `${languageOf('target', '내가 읽을 언어')}${languageOf('model', 'AI가 읽을 언어')}`)}
 ${inChat() ? group('새 채팅의 기본 언어', `${languageRow('data-set="target"', '내가 읽을 언어', settings().target)}${languageRow('data-set="model"', 'AI가 읽을 언어', settings().model)}`) : ''}`;
 
-const modelPage = () => group('', `${field('번역', choice('data-set="profile"', translators(), settings().profile))}${field('AI 스캔', choice('data-set="helper"', scanners(), settings().helper), '서책을 채울 때 쓰는 모델이에요.')}`);
+const spares = () => modelChoices({ '': '쓰지 않기', current: '지금 연결된 모델' }, settings().spare);
+
+function usedPart() {
+    const { used } = inChat() ? chatScope() : {};
+    if (!used) return '';
+    const about = number => number.toLocaleString('ko-KR');
+    return group('이 채팅에서 쓴 양', `<p class="nrt-hint">모델을 ${about(used.calls)}번 불렀어요. 보낸 글은 약 ${about(used.sent)}토큰, 받은 글은 약 ${about(used.got)}토큰이에요. 글자 수로 어림한 값이고, 모델이 생각에 쓴 양은 들어 있지 않아요.</p>`);
+}
+
+const modelPage = () => group('', `${field('번역', choice('data-set="profile"', translators(), settings().profile))}${field('AI 스캔', choice('data-set="helper"', scanners(), settings().helper), '서책을 채울 때 쓰는 모델이에요.')}${field('예비 모델', choice('data-set="spare"', spares(), settings().spare), '번역 모델이 거절하거나 실패하면 이 모델로 한 번 더 옮겨요.')}`) + usedPart();
 
 const replyPage = () => group('', `${check('review', '한 번 더 다듬기', '시간과 비용이 약 두 배예요.')}
 ${pick('footnotes', '역주', NOTES)}
@@ -171,7 +180,9 @@ ${fold('words', '낱말', scope.words.length, wordsPart(scope.words, busy))}
 ${fold('cards', '말씨', scope.cards.length, cardsPart(scope.cards, busy))}
 ${page !== 'common' && scope.fixes.length ? fold('fixes', '고친 문장', scope.fixes.length, fixesPart(scope.fixes)) : ''}
 ${fold('texts', '지시문과 금지어', written, Object.entries(TEXTS).filter(([key]) => key !== 'dictionary' || scope.dictionary.trim()).map(([key, [label, hint, rows]]) => field(label, `<textarea class="text_pole" rows="${rows}" data-text="${key}" placeholder="${escape(hint)}">${escape(scope[key])}</textarea>`)).join(''))}
-${page === 'character' ? fold('bot', '봇 종류', '', botPart(scope.bot)) : ''}`;
+${page === 'character' ? fold('bot', '봇 종류', '', botPart(scope.bot)) : ''}
+${fold('share', '파일로 나누기', '', `<p class="nrt-hint">이 서책의 낱말, 말씨, 지시문을 파일로 주고받아요. 내 말씨와 고친 문장은 파일에 넣지 않아요.</p>
+<div class="nrt-row">${button('book-save', '서책 파일 받기')}${button('book-open', '서책 불러오기')}<input type="file" accept=".json,application/json" data-share hidden></div>`)}`;
 }
 
 // ---- details
@@ -343,6 +354,12 @@ function store(target) {
 
 function onChange({ target }) {
     const { set, lang, bot } = target.dataset;
+    if ('share' in target.dataset) {
+        const [file] = target.files;
+        target.value = '';
+        if (file) openShare(file, page).then(refreshPanel);
+        return;
+    }
     if ('records' in target.dataset || 'backup' in target.dataset) {
         const [file] = target.files;
         target.value = '';
@@ -389,6 +406,8 @@ const actions = {
         await saveBook(page);
         refreshPanel();
     },
+    'book-save': () => saveShare(page),
+    'book-open': () => root.querySelector('[data-share]').click(),
     'records-open': () => root.querySelector('[data-records]').click(),
     'backup-open': () => root.querySelector('[data-backup]').click(),
 };

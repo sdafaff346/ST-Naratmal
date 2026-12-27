@@ -4,14 +4,32 @@ import { cardNames, parseAnalysis, sameCard } from './cards.js';
 import { parseWords, sameWord } from './words.js';
 import { helperProfile, request } from './request.js';
 
-/** Lorebook text: the linked book when there is one, otherwise the one inside the card. */
-async function lore(data) {
+/** Names of the lorebooks in use here: the character's, the chat's, then the ones switched on everywhere. */
+export async function bookNames(avatar, linked) {
+    const { chatMetadata, SlashCommandParser } = ctx();
+    const ask = async (name, ...args) => {
+        try {
+            return JSON.parse(await SlashCommandParser.commands[name].callback(...args));
+        } catch {
+            return [];
+        }
+    };
+    return [...new Set([linked, ...await ask('getcharbook', { type: 'all' }, avatar), chatMetadata?.world_info, ...await ask('getglobalbooks', {}, '')])].filter(name => name && typeof name === 'string');
+}
+
+/** Lorebook text. The copy inside the card stands in when its linked book is missing. */
+async function lore(avatar, data) {
+    const entries = [];
     const linked = data.extensions?.world;
-    let entries;
-    try {
-        entries = linked && Object.values((await ctx().loadWorldInfo?.(linked))?.entries ?? {}).filter(entry => !entry.disable).map(entry => ({ keys: entry.key, content: entry.content }));
-    } catch { /* The copy inside the card is used. */ }
-    if (!entries?.length) entries = Object.values(data.character_book?.entries ?? {}).filter(entry => entry.enabled !== false);
+    let own = false;
+    for (const name of await bookNames(avatar, linked)) {
+        try {
+            const found = Object.values((await ctx().loadWorldInfo?.(name))?.entries ?? {}).filter(entry => !entry.disable).map(entry => ({ keys: entry.key, content: entry.content }));
+            entries.push(...found);
+            if (name === linked && found.length) own = true;
+        } catch { /* A deleted book is left out. */ }
+    }
+    if (!own) entries.unshift(...Object.values(data.character_book?.entries ?? {}).filter(entry => entry.enabled !== false));
     return entries.map(entry => `${[entry.keys ?? []].flat().join(', ')}: ${entry.content ?? ''}`).join('\n');
 }
 
@@ -27,7 +45,7 @@ async function about(avatar, bookLimit = 12000) {
     const data = character.data ?? character;
     const parts = [`Card name: ${character.name}`];
     for (const [field, limit] of Object.entries(LIMITS)) if (data[field]) parts.push(`[${field}]\n${String(data[field]).slice(0, limit)}`);
-    const book = (await lore(data)).slice(0, bookLimit);
+    const book = (await lore(avatar, data)).slice(0, bookLimit);
     if (book) parts.push(`[lorebook]\n${book}`);
     return { character, parts };
 }
