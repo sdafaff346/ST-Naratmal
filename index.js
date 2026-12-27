@@ -5,14 +5,17 @@ import { HAT } from './src/mascot.js';
 import { createInputButton, refreshInputButton, takeDraft } from './src/input.js';
 import { adopt } from './src/records.js';
 import { askAgain, createPanel, refreshCount, refreshPanel, runBulk } from './src/panel.js';
-import { createCatcher, foldAll, followSheet, pressHat, whenOutdated } from './src/sheet.js';
+import { askRemove } from './src/vault.js';
+import { again, createCatcher, foldAll, followSheet, pressHat, pressMore, whenOutdated } from './src/sheet.js';
 
-/** One button for everything: it translates, and then unfolds the translation. */
-const BUTTON = `<div class="mes_button nrt-hat" role="button" tabindex="0" title="나랏말로 번역">${HAT}</div>`;
+const icon = (name, shape, title) => `<div class="mes_button nrt-extra ${name} fa-solid ${shape}" role="button" tabindex="0" title="${title}" aria-label="${title}" hidden></div>`;
+
+/** The hat translates and then unfolds the translation; the others appear once there is one. */
+const BUTTONS = `<div class="mes_button nrt-hat" role="button" tabindex="0" title="나랏말로 번역">${HAT}</div>${icon('nrt-view', 'fa-eye', '원문 보기')}${icon('nrt-again', 'fa-rotate-right', '다시 번역')}${icon('nrt-another', 'fa-table-columns', '하나 더 받아 고르기')}${icon('nrt-remove', 'fa-eraser', '번역 지우기')}`;
 
 function addButtons(root) {
     for (const holder of root.querySelectorAll('.mes_buttons')) {
-        if (!holder.querySelector('.nrt-hat')) holder.insertAdjacentHTML('afterbegin', BUTTON);
+        if (!holder.querySelector('.nrt-hat')) holder.insertAdjacentHTML('afterbegin', BUTTONS);
     }
 }
 
@@ -28,17 +31,25 @@ function markAll() {
 }
 
 async function onClick(event) {
-    const target = event.target.closest?.('.nrt-hat, .nrt-fn, .custom-nrt-fn');
+    const target = event.target.closest?.('.nrt-hat, .nrt-extra, .nrt-fn, .custom-nrt-fn');
     const element = target?.closest('#chat .mes[mesid]');
     if (!element) return;
     const message = ctx().chat[Number(element.getAttribute('mesid'))];
     if (!message) return;
     if (target.matches('.nrt-fn, .custom-nrt-fn')) {
         toggleFootnote(target, recordOf(message));
+    } else if (target.matches('.nrt-remove')) {
+        await askRemove(message);
+    } else if (target.matches('.nrt-view')) {
+        if (recordOf(message)) await toggle(message);
     } else if (!settings().enabled) {
         toastr.info('나랏말이 꺼져 있어요. 확장 설정에서 켜 주세요.', '나랏말');
     } else if (isBusy(message)) {
         cancel(message);
+    } else if (target.matches('.nrt-again')) {
+        await again(message);
+    } else if (target.matches('.nrt-another')) {
+        if (recordOf(message)) pressMore(message, element);
     } else {
         // Another translator shows what the user typed here: keep those words.
         if (message.is_user && !recordOf(message) && message.extra?.display_text) adopt({ message, extra: message.extra, mes: message.mes });
@@ -139,7 +150,7 @@ ctx().eventSource.on(ctx().eventTypes.APP_READY, () => {
     registerCommands();
     document.addEventListener('click', onClick);
     document.addEventListener('keydown', event => {
-        if (event.target.matches?.('.nrt-hat') && ['Enter', ' '].includes(event.key)) {
+        if (event.target.matches?.('.nrt-hat, .nrt-extra') && ['Enter', ' '].includes(event.key)) {
             event.preventDefault();
             onClick(event);
         }

@@ -76,6 +76,13 @@ export function markButtons(element, message) {
     button.title = record ? '번역 펼치기' : '나랏말로 번역';
     button.setAttribute('aria-label', button.title);
     button.hidden = Boolean(message.is_system);
+    const view = element.querySelector('.nrt-view');
+    const original = record?.view === 'original';
+    const own = record?.direction === 'out';
+    view.title = original ? (own ? '내가 쓴 글 보기' : '번역 보기') : (own ? '보낸 글 보기' : '원문 보기');
+    view.setAttribute('aria-label', view.title);
+    view.classList.toggle('nrt-on', Boolean(original));
+    for (const extra of element.querySelectorAll('.nrt-extra')) extra.hidden = !record || Boolean(message.is_system) || (own && extra.matches('.nrt-another'));
 }
 
 function drop(message) {

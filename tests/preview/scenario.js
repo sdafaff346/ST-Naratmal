@@ -22,10 +22,10 @@ export async function run() {
     at(a, '.nrt-hat').click();
     await wait(30);
     R.pairs = at(a, '.nrt-sheet').querySelectorAll('.nrt-pairs li').length;
-    at(a, '[data-act="view"]').click();
+    at(a, '.nrt-view').click();
     await wait(30);
     R.original = T(a).slice(0, 20);
-    at(a, '[data-act="view"]').click();
+    at(a, '.nrt-view').click();
     await wait(30);
     R.back = T(a).slice(0, 12);
     R.noNewCalls = S.calls.length === before;

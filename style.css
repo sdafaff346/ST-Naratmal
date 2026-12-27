@@ -64,7 +64,7 @@
 
 .nrt-alert { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 0 0 12px; padding: 10px 12px; border: 1px dashed var(--nrt-accent); border-radius: 8px; line-height: 1.5; }
 .nrt-job { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
-.nrt [hidden], #nrt-catch[hidden], .nrt-hat[hidden] { display: none !important; }
+.nrt [hidden], #nrt-catch[hidden], .nrt-hat[hidden], .nrt-extra[hidden] { display: none !important; }
 
 .nrt i { margin-left: 6px; font-style: normal; font-size: .8em; opacity: .85; }
 .nrt i.nrt-warn { color: var(--nrt-accent); opacity: 1; }
@@ -121,12 +121,11 @@ button.nrt-entry { cursor: pointer; }
 /* the sheet under a message */
 .mes_button.nrt-hat { display: inline-flex; align-items: center; }
 .nrt-gat-sign { width: 1.15em; height: 1.15em; fill: currentColor; vertical-align: middle; }
-.nrt-hat.nrt-on { color: #d98237; opacity: 1; }
-.nrt-hat:focus-visible { outline: 2px solid #d98237; outline-offset: 2px; }
+.nrt-hat.nrt-on, .nrt-view.nrt-on { color: #d98237; opacity: 1; }
+.nrt-hat:focus-visible, .nrt-extra:focus-visible { outline: 2px solid #d98237; outline-offset: 2px; }
 .nrt-sheet { margin: 8px 0 4px; padding: 10px 0 4px; border-top: 1px dashed var(--nrt-line); text-align: left; }
 .nrt-sheet.nrt-solid { padding: 12px; border: 0; border-radius: 10px; }
 .nrt-sheet-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.nrt-tools { margin-top: 6px; }
 .nrt-pairs { margin: 10px 0 0; padding: 0; list-style: none; }
 .nrt-pairs li { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 18px; margin: 0; padding: 8px 0 8px 14px; }
 .nrt-pairs li::before { content: ""; position: absolute; inset: 0 auto 0 2px; border-left: 2px dashed var(--nrt-accent); }
@@ -175,6 +174,10 @@ button.nrt-entry { cursor: pointer; }
 @keyframes nrt-doze { 50% { opacity: .15; } }
 @media (prefers-reduced-motion: reduce) { .nrt-colt * { animation: none !important; } }
 @media (max-width: 700px) {
+    /* With all the icons out, a long name and its date keep their own line. */
+    .mes:has(.nrt-extra:not([hidden])) .ch_name { flex-wrap: wrap; }
+    .mes:has(.nrt-extra:not([hidden])) .ch_name > :first-child { flex: 1 1 auto; }
+    .mes:has(.nrt-extra:not([hidden])) .mes_buttons { margin-left: auto; }
     .nrt-pairs li { grid-template-columns: minmax(0, 1fr); }
     .nrt textarea.nrt-to { font-size: 16px; }
     .nrt-cell { padding: 8px; font-size: .94em; }

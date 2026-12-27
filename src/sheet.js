@@ -1,13 +1,12 @@
 // What unfolds under a message when its hat is pressed: the reply and its translation paired paragraph by paragraph.
 
 import { ctx, settings, speakersOf } from './store.js';
-import { another, combine, forgetLevels, isBusy, outdated, recordOf, saveEdit, toggle, translateMessage } from './messages.js';
+import { another, combine, forgetLevels, isBusy, outdated, recordOf, saveEdit, translateMessage } from './messages.js';
 import { align, join } from './pairs.js';
 import { newWord } from './words.js';
 import { stripMarkers } from './footnotes.js';
 import { paint } from './theme.js';
 import { addWord, bookField, desk, wordForm } from './notebook.js';
-import { askRemove } from './vault.js';
 import { button, dialog, escape, field, mainButton, modelChoices, oneLine, options, pony, styleNames } from './parts.js';
 
 /** message object -> { element, record, view, ... } for the sheets that are open */
@@ -27,11 +26,7 @@ ${record.past?.length ? `<section><h4>이전 번역</h4><ul class="nrt-past">${r
 
 function pairsView({ record, source, now }) {
     const own = record.direction === 'out';
-    const showing = record.view !== 'original';
-    return `<div class="nrt-row nrt-tools">
-${button('view', showing ? (own ? '보낸 글 보기' : '원문 보기') : (own ? '내가 쓴 글 보기' : '번역 보기'))}
-${button('again', '다시 번역')}${own ? '' : button('ask', '하나 더 받아 고르기')}${button('remove', '번역 지우기')}</div>
-<p class="nrt-hint">${own ? '위는 AI가 읽는 글, 아래는 내가 쓴 글이에요.' : `문단마다 원문과 번역이 짝지어 있어요. 번역을 누르면 바로 고칠 수 있어요.${record.footnotes?.length ? ' ⟦n1⟧은 역주 자리예요.' : ''}`}</p>
+    return `<p class="nrt-hint">${own ? '위는 AI가 읽는 글, 아래는 내가 쓴 글이에요.' : `문단마다 원문과 번역이 짝지어 있어요. 번역을 누르면 바로 고칠 수 있어요.${record.footnotes?.length ? ' ⟦n1⟧은 역주 자리예요.' : ''}`}</p>
 <ol class="nrt-pairs">${source.parts.map((part, index) => `<li><p class="nrt-from">${escape(part)}</p>${own ? `<p class="nrt-to">${escape(now.parts[index])}</p>` : `<textarea class="nrt-to" rows="1" data-part="${index}" data-swipe-ignore="true" aria-label="${index + 1}번째 문단 번역">${escape(now.parts[index])}</textarea>`}</li>`).join('')}</ol>
 <div class="nrt-row nrt-keep" hidden>${mainButton('save', '고친 번역 저장')}</div>
 ${notes(record)}`;
@@ -102,12 +97,6 @@ const ACTIONS = {
         if (isDirty(state) && !await ctx().Popup.show.confirm('고치던 것을 버릴까요?', '아직 저장하지 않은 문단이 있어요.', { okButton: '버리기', cancelButton: '계속 고치기' })) return;
         shut(state.message);
     },
-    view: ({ message }) => toggle(message),
-    again: async ({ message, record }) => {
-        if (record.manual && !await ctx().Popup.show.confirm('다시 번역할까요?', '직접 고친 번역은 이전 번역에 남아요.', { okButton: '다시 번역', cancelButton: '취소' })) return;
-        if (!isBusy(message)) await translateMessage(message, { force: true });
-    },
-    remove: ({ message }) => askRemove(message),
     save: async state => {
         const text = edited(state);
         if (!text) return void toastr.warning('빈 번역은 저장하지 않았어요.', '나랏말');
@@ -118,10 +107,6 @@ const ACTIONS = {
         target.disabled = true;
         await forgetLevels();
         target.textContent = '지웠어요. 다음 번역부터 새로 정해요';
-    },
-    ask: async state => {
-        if (isDirty(state)) return void toastr.info('고치던 번역을 먼저 저장하거나 접어 주세요.', '나랏말');
-        show(state, 'ask');
     },
     get: async state => {
         const value = name => state.element.querySelector(`[data-ask="${name}"]`).value;
@@ -163,6 +148,14 @@ function pressed({ element, picks }) {
     for (const cell of element.querySelectorAll('[data-pick]')) cell.setAttribute('aria-pressed', String(picks[cell.dataset.pick] === (cell.dataset.side === '1')));
 }
 
+/** Translates a message anew, asking first when something written by hand is at stake. */
+export async function again(message) {
+    const state = open.get(message);
+    const unsaved = Boolean(state) && isDirty(state);
+    if ((unsaved || recordOf(message)?.manual) && !await ctx().Popup.show.confirm('다시 번역할까요?', unsaved ? '고치던 문단이 아직 저장되지 않았어요. 다시 번역하면 사라져요.' : '직접 고친 번역은 이전 번역에 남아요.', { okButton: '다시 번역', cancelButton: '취소' })) return;
+    if (!isBusy(message)) await translateMessage(message, { force: true });
+}
+
 /** Opens or folds the sheet of a translated message. */
 export function pressHat(message, holder) {
     const state = open.get(message);
@@ -188,6 +181,15 @@ export function pressHat(message, holder) {
     draw(fresh);
 }
 
+/** Opens the sheet where one more translation is asked for; pressed again, it folds. */
+export function pressMore(message, holder) {
+    if (!open.get(message)?.element.isConnected) pressHat(message, holder);
+    else if (open.get(message).view !== 'pairs') return shut(message);
+    const state = open.get(message);
+    if (isDirty(state)) return void toastr.info('고치던 번역을 먼저 저장하거나 접어 주세요.', '나랏말');
+    show(state, 'ask');
+}
+
 /** After a translation changed by any road: its open sheet follows. */
 export function followSheet(message) {
     const state = open.get(message);
@@ -195,8 +197,6 @@ export function followSheet(message) {
     if (!state.element.isConnected || !recordOf(message)) return shut(message);
     if (state.view === 'pairs' && state.record === recordOf(message) && isDirty(state)) {
         // Only the shown side was switched; what is being typed stays.
-        const showing = state.record.view !== 'original';
-        state.element.querySelector('[data-act="view"]').textContent = showing ? '원문 보기' : '번역 보기';
         if (join(state.now) === join(align(message.mes, state.record.text)[1])) return;
     }
     state.waiting?.abort();
