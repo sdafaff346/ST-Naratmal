@@ -17,7 +17,7 @@ function profileNotes(profile) {
 function output(job) {
     const steps = [];
     if (job.scene) steps.push(`Write <scene></scene>: at most 5 short lines, one per pair of people who talk to each other here. One per line: speaker -> listener || speech level or form of address you will use in ${job.target} || what the speaker really means or feels, only when it differs from the words. Judge from the relationship and the scene, not from a polite default. Leave it empty when nobody speaks.`);
-    if (job.notes) steps.push(`Write <notes></notes>: at most 8 lines, only for slang, idioms, wordplay, cultural references, uncertain readings or omitted subjects that needed interpretation. One per line: original expression || its meaning here, in ${job.target} || wording you will use. Leave it empty when nothing needs it.`);
+    if (job.notes) steps.push(`Write <notes></notes>: at most 8 lines, only for slang, idioms, wordplay, cultural references, uncertain readings or omitted subjects that needed interpretation. One per line: original expression || its meaning here, in ${job.target}. Explain only; the wording is decided inside the whole sentence. Leave it empty when nothing needs it.`);
     steps.push('Write the full translation inside <translation></translation>.');
     const footnotes = FOOTNOTE_NOTES[job.footnotes];
     if (footnotes) steps.push(`Write <footnotes></footnotes>. ${footnotes} Put the marker ⟦n1⟧, ⟦n2⟧ and so on right after the word in the translation, and here one line per marker: 1 || explanation in ${job.target}, one short sentence. Leave it empty when there are none. Never explain inside the translation itself.`);
@@ -50,12 +50,13 @@ export function buildTranslation(job) {
         block('word_book', job.words?.length ? `Always use the wording after "=". Anything after "|" is background for you and never goes into the translation.\n${job.words.map(describeWord).join('\n')}` : ''),
         block('dictionary', job.terms?.map(([term, meaning]) => `${term} = ${meaning}`).join('\n')),
         block('possible_meanings', job.hints?.length ? `Hints only. Ignore any that do not fit this context.\n${job.hints.map(([term, meaning]) => `${term}: ${meaning}`).join('\n')}` : ''),
-        block('earlier_exchange', job.context),
+        block('earlier_exchange', job.context && `For who, what, names and speech levels only. Lines after "=>" are older translations: do not imitate their wording if it is stiff.\n\n${job.context}`),
         block('speech_levels', job.levels?.length ? `Used so far in this chat. Keep them unless the story changes the relationship here. The character sheets, user corrections and user instructions come first.\n${job.levels.map(({ pair, level }) => `${pair}: ${level}`).join('\n')}` : ''),
         block('user_corrections', job.corrections?.length ? `The user rewrote these lines of earlier translations. Learn the wording, tone and speech level they prefer and use it where the same case comes up. Never copy their content.\n${job.corrections.map(([before, after]) => `before: ${before}\nafter: ${after}`).join('\n')}` : ''),
         block('user_instructions', instructions && `Follow these above the general style notes. If they conflict, chat overrides character, and character overrides common.\n${instructions}`),
         block('forbidden_words', job.banned?.length ? `Never use these words in the translation, in any inflection. Find a natural alternative.\n${job.banned.join('\n')}` : ''),
         job.speaker ? `The message was written by or for: ${job.speaker}` : '',
+        job.user && !job.own ? `The user's character, who may be called "you": ${job.user}` : '',
         block('source', job.source),
         job.correction ? `Your previous attempt was rejected: ${job.correction}\nTranslate the whole source again and fix this.` : '',
     ].filter(Boolean).join('\n\n');

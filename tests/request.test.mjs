@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { helperProfile, request } from '../src/request.js';
+import { calmer, helperProfile, request } from '../src/request.js';
 
 const used = [];
 const sizes = [];
@@ -46,4 +46,21 @@ test('a cut-off connection gets a longer allowance and no stop strings from then
     await request([]);
     await request([], undefined, 'smart');
     assert.deepEqual(sizes, [[8192, undefined], [32768, ['⟦end⟧']], [32768, ['⟦end⟧']], [8192, undefined]]);
+});
+
+test('penalties and heat of a chat preset stay out of the translation', () => {
+    const preset = { temperature: 1.4, frequency_penalty: 0.6, presence_penalty: 0, repetition_penalty: 1 };
+    const context = SillyTavern.getContext;
+    const use = model => {
+        SillyTavern.getContext = () => ({ ...context(), extensionSettings: { connectionManager: { profiles: [{ id: 'a', model, preset: 'Lively' }] } }, getPresetManager: () => ({ getCompletionPresetByName: () => preset }) });
+        return calmer('a');
+    };
+    assert.deepEqual(use('gemini-x'), { frequency_penalty: 0, temperature: 1 });
+    assert.deepEqual(use('anthropic/claude-x'), {});
+    assert.deepEqual(use('openai/gpt-5'), {});
+    preset.temperature = 0.8;
+    preset.frequency_penalty = 0;
+    assert.deepEqual(use('gemini-x'), {});
+    SillyTavern.getContext = context;
+    assert.deepEqual(calmer('cheap'), {});
 });

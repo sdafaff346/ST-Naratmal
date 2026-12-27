@@ -142,6 +142,7 @@ function makeJob(message, source, target, outgoing, freedom) {
         context,
         cards,
         speaker: message.name,
+        user: ctx().name1,
         profile: scopes.bot,
         freedom: freedom ?? options.freedom,
         footnotes: outgoing || options.footnotes === 'off' || options.footnoteMode === 'off' ? '' : options.footnotes,

@@ -47,12 +47,31 @@ function hasStopStrings() {
     }
 }
 
+/**
+ * Chat presets may carry repetition penalties and a high temperature. They make role-play lively, but they push a
+ * translation away from the particles, endings and names it has to repeat. Only what is out of range is replaced;
+ * models that refuse these settings are left alone.
+ */
+export function calmer(profile) {
+    const { model = '', preset: name } = ctx().extensionSettings.connectionManager?.profiles?.find(item => item.id === profile) ?? {};
+    let preset;
+    try {
+        preset = name && ctx().getPresetManager?.('openai')?.getCompletionPresetByName(name);
+    } catch { /* The preset is used as it is. */ }
+    if (!preset || /claude|gpt-[5-9]|(^|\/)o\d/i.test(model)) return {};
+    const change = {};
+    for (const key of ['frequency_penalty', 'presence_penalty']) if (Number(preset[key]) > 0) change[key] = 0;
+    if (Number(preset.repetition_penalty) > 1) change.repetition_penalty = 1;
+    if (Number(preset.temperature) > 1) change.temperature = 1;
+    return change;
+}
+
 async function send(messages, profile, signal, longer) {
     const context = ctx();
     const maxTokens = longer ? Math.min(65536, Math.max(LONG, settings().maxTokens * 2)) : settings().maxTokens;
     if (profile) {
         if (!profiles().some(item => item.id === profile)) throw new Error('고른 커넥션 프로필이 없어졌어요. 나랏말 설정에서 다시 골라 주세요.');
-        const result = await context.ConnectionManagerRequestService.sendRequest(profile, messages, maxTokens, { stream: false, signal, extractData: true, includePreset: true }, longer && hasStopStrings() ? { stop: ['⟦end⟧'] } : {});
+        const result = await context.ConnectionManagerRequestService.sendRequest(profile, messages, maxTokens, { stream: false, signal, extractData: true, includePreset: true }, { ...calmer(profile), ...(longer && hasStopStrings() ? { stop: ['⟦end⟧'] } : {}) });
         return typeof result === 'string' ? result : result?.content ?? '';
     }
     if (context.generateRawData && context.extractMessageFromData) {
