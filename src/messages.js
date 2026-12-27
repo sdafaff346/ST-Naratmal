@@ -1,10 +1,12 @@
-import { KEY, ctx, languages, resolveScopes, settings } from './store.js';
+import { KEY, characterScope, chatScope, ctx, languages, resolveScopes, saveChatScope, saveSettings, settings, speakersOf } from './store.js';
+import { hash } from './hash.js';
+import { basis, staleReasons } from './stale.js';
+import { mix } from './pairs.js';
 import { request } from './request.js';
 import { translate } from './engine.js';
 import { renderFootnotes, stripMarkers } from './footnotes.js';
-import { mergeCards, pickCards } from './cards.js';
-import { corrections, mergeLevels } from './memory.js';
-import { mergeWords } from './words.js';
+import { pickCards } from './cards.js';
+import { addFixes, corrections, mergeLevels, rewrittenLines } from './memory.js';
 import { parseBanned } from './banned.js';
 import { isAlready, languageCode } from './language.js';
 import { seal, withoutSeals } from './seal.js';
@@ -15,17 +17,6 @@ export const whenChanged = action => { onChanged = action; };
 
 /** message object -> { controller } */
 const jobs = new Map();
-
-export function hash(text) {
-    let a = 0xdeadbeef;
-    let b = 0x41c6ce57;
-    for (let i = 0; i < text.length; i++) {
-        const code = text.charCodeAt(i);
-        a = Math.imul(a ^ code, 2654435761);
-        b = Math.imul(b ^ code, 1597334677);
-    }
-    return `${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}${text.length.toString(36)}`;
-}
 
 /** The stored translation, only while it still belongs to the message text. */
 export function recordOf(message) {
@@ -64,7 +55,7 @@ export function show(message) {
     if (id < 0) return;
     prepare(message);
     const element = document.querySelector(`#chat .mes[mesid="${id}"]`);
-    onChanged();
+    onChanged(message);
     if (!element) return;
     markButtons(element, message);
     if (element.querySelector('.edit_textarea')) return;
@@ -78,13 +69,13 @@ export function show(message) {
 }
 
 export function markButtons(element, message) {
-    const button = element.querySelector('.nrt-toggle');
+    const button = element.querySelector('.nrt-hat');
     if (!button) return;
     const record = recordOf(message);
-    const showing = Boolean(record && record.view !== 'original');
-    button.classList.toggle('nrt-on', showing);
-    button.title = !record ? '나랏말로 번역' : showing ? (record.direction === 'out' ? '보낸 글 보기' : '원문 보기') : (record.direction === 'out' ? '내가 쓴 글 보기' : '번역 보기');
-    element.querySelectorAll('.nrt-needs').forEach(item => { item.hidden = !record; });
+    button.classList.toggle('nrt-on', Boolean(record && record.view !== 'original'));
+    button.title = record ? '번역 펼치기' : '나랏말로 번역';
+    button.setAttribute('aria-label', button.title);
+    button.hidden = Boolean(message.is_system);
 }
 
 function drop(message) {
@@ -106,7 +97,7 @@ function earlier(message, count) {
 }
 
 export const KEEP = 3;
-const version = ({ text, footnotes, notes, scene, style, manual }) => ({ text, footnotes, notes, scene, style, manual });
+const version = ({ text, footnotes, notes, scene, style, manual, taught, book, voices }) => ({ text, footnotes, notes, scene, style, manual, taught, book, voices });
 
 /** Earlier translations of the same text, newest first. */
 export function pastOf(record, next) {
@@ -136,7 +127,7 @@ function makeJob(message, source, target, outgoing, style) {
     const context = earlier(message, options.contextCount);
     // English has no speech levels to keep apart.
     const scene = options.scene && !outgoing && languageCode(target) !== 'en';
-    const cards = pickCards(mergeCards(scopes.characterCards, scopes.chatCards), { source, context, speaker: message.name, single: scopes.bot.type === 'single' });
+    const cards = pickCards(scopes.cards, { source, context, speaker: message.name, single: scopes.bot.type === 'single' });
     return {
         source,
         target,
@@ -151,16 +142,22 @@ function makeJob(message, source, target, outgoing, style) {
         notes: options.notes && !outgoing,
         scene,
         levels: scene ? levelsBefore(message) : [],
-        corrections: options.learn && !outgoing ? corrections(incoming(ctx().chat)) : [],
+        corrections: options.learn && !outgoing ? [...corrections(incoming(ctx().chat)), ...scopes.fixes.slice(-8).reverse().map(({ before, after }) => [before, after])].slice(0, 8) : [],
         review: options.review && !outgoing,
         skipTags: options.skipTags.split(','),
         instructions: outgoing ? scopes.outInstructions : scopes.instructions,
         dictionaries: outgoing ? [] : scopes.dictionaries,
-        words: mergeWords(scopes.characterWords, scopes.chatWords),
+        words: scopes.words,
         reverse: outgoing,
         own: outgoing,
         banned: outgoing ? [] : parseBanned(scopes.banned),
     };
+}
+
+/** One translation of a reply, with what it was made from. Nothing is stored here. */
+async function attempt(job, signal, onStep, profile) {
+    const result = await translate(job, (messages, options) => request(messages, signal, profile, options), onStep);
+    return { ...result, ...basis(job) };
 }
 
 /**
@@ -181,7 +178,7 @@ export async function translateMessage(message, { force = false, style, quiet = 
     const start = { chat: ctx().getCurrentChatId(), swipe: message.swipe_id, mes: message.mes };
     const status = showStatus(message, () => mine.controller.abort());
     try {
-        const result = await translate(makeJob(message, source, target, outgoing, style), (messages, options) => request(messages, mine.controller.signal, undefined, options), step => status.step(step));
+        const result = await attempt(makeJob(message, source, target, outgoing, style), mine.controller.signal, step => status.step(step));
         // A newer request for the same message owns the result now.
         if (jobs.get(message) !== mine) return 'skipped';
         if (result.nothing) {
@@ -199,7 +196,7 @@ export async function translateMessage(message, { force = false, style, quiet = 
             if (message.swipes) message.swipes[message.swipe_id ?? 0] = message.mes;
             message.extra[KEY] = { ...old, hash: hash(message.mes) };
         } else {
-            const record = { direction: 'in', hash: hash(start.mes), text: result.text, footnotes: result.footnotes, notes: result.notes, scene: result.scene, leftover: result.leftover, style: style ?? settings().style, view: 'translated' };
+            const record = { direction: 'in', hash: hash(start.mes), text: result.text, footnotes: result.footnotes, notes: result.notes, scene: result.scene, leftover: result.leftover, book: result.book, voices: result.voices, style: style ?? settings().style, view: 'translated' };
             if (message.mes !== start.mes || message.swipe_id !== start.swipe) {
                 // Swiped away while waiting: keep the result with the swipe it belongs to.
                 status.close();
@@ -321,9 +318,19 @@ export async function toggle(message) {
 export async function saveEdit(message, text) {
     const record = recordOf(message);
     if (!record) return;
+    const lines = settings().learn ? rewrittenLines(stripMarkers(record.text), stripMarkers(text)) : [];
     record.past = pastOf(record, text);
     record.text = text;
     record.manual = true;
+    if (lines.length) {
+        // Kept with the character, so every chat with them learns it.
+        const [speaker, ...others] = speakersOf(message);
+        const own = speaker && !others.length;
+        addFixes((own ? characterScope(speaker.avatar, true) : chatScope(true)).fixes, lines);
+        if (own) saveSettings();
+        else await saveChatScope();
+        record.taught = true;
+    }
     // The user may have changed who speaks how; the rewritten lines say it better.
     delete record.scene;
     record.leftover = [];
@@ -332,15 +339,38 @@ export async function saveEdit(message, text) {
     await ctx().saveChat();
 }
 
-/** Swaps an earlier translation back in; the current one takes its place in the list. */
-export async function restore(message, index) {
+/** Another translation of the same reply to put beside the current one. Nothing changes until the user picks. */
+export function another(message, { style, profile }, signal) {
+    const { target } = languages();
+    return attempt(makeJob(message, message.mes, target, false, style), signal, undefined, profile).then(result => ({ ...version(result), style }));
+}
+
+/** Puts a translation together from pieces of the current one and another one. @param {boolean[]} picks true: from the other */
+export async function combine(message, other, picks) {
     const record = recordOf(message);
-    const chosen = record?.past?.[index];
-    if (!chosen) return;
-    const past = pastOf(record, chosen.text);
-    Object.assign(record, version(chosen), { past, leftover: [], view: 'translated' });
+    if (!record || !picks.some(Boolean)) return;
+    const made = picks.every(Boolean) ? { text: other.text, footnotes: other.footnotes ?? [] } : mix(record, other, picks);
+    const base = picks.filter(Boolean).length * 2 >= picks.length ? other : record;
+    const past = pastOf(record, made.text);
+    Object.assign(record, version(base), made, { past, leftover: [], view: 'translated' });
     show(message);
     await ctx().saveChat();
+}
+
+/** Translations that no longer fit the word book or a voice note. Lines the user wrote by hand are left alone. */
+export function outdated() {
+    const found = new Map();
+    const books = new Map();
+    for (const message of ctx().chat) {
+        const record = recordOf(message);
+        if (record?.direction !== 'in' || record.manual) continue;
+        const who = `${message.original_avatar ?? ''}|${message.name}|${message.is_user}`;
+        if (!books.has(who)) books.set(who, resolveScopes(message));
+        const { words, cards } = books.get(who);
+        const reasons = staleReasons(record, { source: message.mes, words, cards, speaker: message.name, user: ctx().name1 });
+        if (reasons.length) found.set(message, reasons);
+    }
+    return found;
 }
 
 /** Texts whose translation the user took away: swiping back to them must not translate them again. */
@@ -438,11 +468,15 @@ export function untranslated(who = 'char') {
     });
 }
 
-export async function translateAll(who, onProgress) {
+export const translateAll = (who, onProgress) => runList(untranslated(who), message => (direction(message) === 'out' ? translateOwn : translateMessage)(message, { quiet: true }), onProgress);
+
+/** Translates chosen messages again, each in the style it had. */
+export const translateAgain = (messages, onProgress) => runList(messages, message => translateMessage(message, { force: true, quiet: true, style: recordOf(message)?.style }), onProgress);
+
+async function runList(list, work, onProgress) {
     if (bulk) return null;
     const run = bulk = { stopped: false, message: null };
     const chat = ctx().getCurrentChatId();
-    const list = untranslated(who);
     const total = { done: 0, failed: 0, all: list.length, stopped: false };
     let streak = 0;
     try {
@@ -450,7 +484,7 @@ export async function translateAll(who, onProgress) {
             if (run.stopped || ctx().getCurrentChatId() !== chat) break;
             run.message = message;
             onProgress(total);
-            const result = await (direction(message) === 'out' ? translateOwn : translateMessage)(message, { quiet: true });
+            const result = await work(message);
             if (result === 'done') total.done++;
             if (result === 'failed') total.failed++;
             streak = result === 'failed' ? streak + 1 : 0;

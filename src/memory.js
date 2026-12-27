@@ -31,11 +31,21 @@ export function rewrittenLines(before, after) {
     return old.flatMap((line, index) => line === now[index] ? [] : [[clip(line), clip(now[index])]]);
 }
 
-/** @param {object[]} records newest first */
+/** Adds rewritten lines to a list kept for a character. The newest are last; a line rewritten again replaces its older form. */
+export function addFixes(list, pairs, most = 40) {
+    for (const [before, after] of pairs) {
+        const old = list.findIndex(item => item.before === before || item.after === before);
+        const first = old >= 0 ? list.splice(old, 1)[0].before : before;
+        if (first !== after) list.push({ before: first, after });
+    }
+    list.splice(0, Math.max(0, list.length - most));
+}
+
+/** Lines rewritten before 0.9 are only in the chat. @param {object[]} records newest first */
 export function corrections(records, limit = 6) {
     const found = [];
     for (const record of records) {
-        const draft = record.manual && record.past?.find(item => !item.manual);
+        const draft = record.manual && !record.taught && record.past?.find(item => !item.manual);
         if (draft) found.push(...rewrittenLines(draft.text, record.text));
         if (found.length >= limit) break;
     }

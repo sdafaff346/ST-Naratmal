@@ -61,3 +61,20 @@ export function renderFootnotes(text, footnotes, mode, plain = false) {
     }
     return put(text);
 }
+
+/** Opens or closes the note of a small number, right under its paragraph. */
+export function toggleFootnote(mark, record) {
+    const note = record?.footnotes?.[Number(mark.textContent) - 1];
+    if (!note) return;
+    const block = mark.closest('p, li, blockquote, h1, h2, h3, h4, td, div') ?? mark.parentElement;
+    const open = block.nextElementSibling?.classList.contains('nrt-note') ? block.nextElementSibling : null;
+    const number = mark.textContent;
+    open?.remove();
+    if (open?.dataset.number === number) return;
+    const line = document.createElement('div');
+    line.className = 'nrt-note';
+    line.dataset.number = number;
+    line.textContent = `${number}. ${note}`;
+    if (block.classList.contains('mes_text')) block.append(line);
+    else block.after(line);
+}

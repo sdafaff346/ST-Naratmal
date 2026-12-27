@@ -1,0 +1,270 @@
+// The three notebooks (all chats, this character, this chat) and everything written in them.
+
+import { characterScope, chatCharacters, chatScope, commonScope, ctx, languages, saveChatScope, saveSettings } from './store.js';
+import { CARD_FIELDS, cardNames, newCard, sameCard, useCharMacro, withNames } from './cards.js';
+import { newWord, sameWord } from './words.js';
+import { analyseUser, scan, scanMaterial } from './analysis.js';
+import { ownTurns } from './messages.js';
+import { ERASE, checked, dialog, escape, field, options, popup, readForm } from './parts.js';
+
+export const BOOKS = { common: '모든 채팅', character: '이 캐릭터', chat: '이 채팅' };
+export const ORIGINS = { '': '정하지 않음', original: '1차 창작', fan: '2차 창작' };
+export const TYPES = { '': '정하지 않음', single: '1인봇', multi: '다인봇', sim: '시뮬레이션봇', rpg: 'RPG봇' };
+export const SWEAR = { '': '원문만큼', none: '욕 없이', mild: '순하게', strong: '세게', max: '아주 세게' };
+export const WORD_KINDS = { '': '정하지 않음', place: '지명', group: '조직', skill: '기술', item: '물건' };
+export const OWN_NEEDED = 4;
+const FIELD_UI = {
+    name: ['이름', '1인봇은 {{char}}, 그 밖에는 원문 이름', 1],
+    koName: ['번역할 때 쓸 이름', '비우면 알아서 옮겨요', 1],
+    aliases: ['다른 이름·별명', '쉼표로 나눠 적어요', 1],
+    level: ['존댓말·반말', '예: 해요체 to customers, 반말 to brother', 2],
+    endings: ['말끝', '예: often -거든, -잖아', 2],
+    dialect: ['사투리·억양', '예: Busan dialect, stronger when angry', 2],
+    habits: ['말버릇', '예: starts with “아니 근데”', 2],
+    address: ['상대를 부르는 말', '예: regulars → 사장님, brother → 야', 2],
+    tone: ['말투 분위기', '예: blunt but caring', 2],
+    swear: ['욕 강도', '이 인물에게만 적용돼요. 다정하거나 진지한 대사에는 욕을 넣지 않아요.', 1],
+    swearStyle: ['욕 스타일', '예: 찰지고 능글맞게, 비꼬듯, 짧게 툭툭', 1],
+    examples: ['예시 대사', '이 인물이 할 법한 말을 1~2줄. 한국어로 써도 돼요', 3],
+};
+
+/** Set by the panel: what to draw again when a notebook changes. */
+export const desk = { redraw: () => {}, progress: () => {}, job: null, member: '' };
+
+export function currentCharacter() {
+    const members = chatCharacters();
+    return members.find(item => item.avatar === desk.member) ?? members[0];
+}
+
+export const canOpen = book => book === 'common' || Boolean(book === 'character' ? currentCharacter() : ctx().getCurrentChatId());
+
+export function openBook(book, create = false) {
+    if (book === 'common') return commonScope();
+    return book === 'chat' ? chatScope(create) : characterScope(currentCharacter()?.avatar, create);
+}
+
+export const saveBook = book => book === 'chat' ? saveChatScope() : saveSettings();
+
+const choices = () => Object.fromEntries(Object.entries(BOOKS).filter(([book]) => canOpen(book)));
+
+/** Saves into the notebook that was chosen when the work began, unless that chat is gone. */
+function saver(book) {
+    const chat = ctx().getCurrentChatId();
+    return async () => {
+        if (book === 'chat' && ctx().getCurrentChatId() !== chat) throw new Error('그 사이 다른 채팅으로 옮겨서 저장하지 못했어요.');
+        await saveBook(book);
+    };
+}
+
+function cardForm(card) {
+    return `${CARD_FIELDS.map(key => {
+        const [label, hint, rows] = FIELD_UI[key];
+        if (key === 'swear') return field(label, `<select class="text_pole" data-field="swear">${options(SWEAR, card.swear ?? '')}</select>`, hint);
+        return field(label, rows === 1
+            ? `<input class="text_pole" data-field="${key}" value="${escape(card[key])}" placeholder="${escape(hint)}">`
+            : `<textarea class="text_pole" rows="${rows}" data-field="${key}" placeholder="${escape(hint)}">${escape(card[key])}</textarea>`);
+    }).join('')}<p class="nrt-hint">설명을 짧은 영어로 쓰면 토큰을 아껴요. 이름과 말끝은 한국어로 써도 돼요.</p><label class="nrt-check"><span>주인공<small>이름이 안 나와도 말투를 항상 참고해요.</small></span><input type="checkbox" class="nrt-switch" data-field="main"${card.main ? ' checked' : ''}></label>`;
+}
+
+export function wordForm(word) {
+    return `${field('원문 낱말', `<input class="text_pole" data-field="source" value="${escape(word.source)}" placeholder="예: Night Oven">`, '다르게도 쓰면 쉼표로 나눠 적어요.')}${field('번역할 말', `<input class="text_pole" data-field="target" value="${escape(word.target)}" placeholder="예: 밤의 화덕">`)}${field('종류', `<select class="text_pole" data-field="kind">${options(WORD_KINDS, word.kind)}</select>`)}${field('뜻이나 설명', `<textarea class="text_pole" rows="2" data-field="note" placeholder="예: 밤에만 여는 빵집">${escape(word.note)}</textarea>`, '번역 모델만 읽고, 번역문에는 나오지 않아요.')}`;
+}
+
+export const bookField = (book, label = '적을 공책') => field(label, `<select class="text_pole" data-book>${options(choices(), book)}</select>`);
+
+const named = card => withNames(card, currentCharacter()?.name, ctx().name1);
+const isSingle = () => ctx().groupId ? false : characterScope(currentCharacter()?.avatar).bot.type === 'single';
+
+/** Words and voice notes share their editor and draft window. */
+export const LISTS = {
+    card: {
+        key: 'cards', noun: '말씨', form: cardForm, make: newCard, same: (a, b) => sameCard(named(a), named(b)), title: card => card.koName || card.name,
+        missing: card => card.name || card.koName ? '' : '이름을 적어 주세요.', edited: { source: 'manual', check: false },
+    },
+    word: {
+        key: 'words', noun: '낱말', form: wordForm, make: newWord, same: sameWord, title: word => `${word.source} → ${word.target}`,
+        missing: word => word.source && word.target ? '' : '원문 낱말과 번역할 말을 모두 적어 주세요.', edited: {},
+    },
+};
+
+/** Puts an entry in a notebook; one for the same word or person makes room. */
+function place(kind, items, entry) {
+    const at = items.findIndex(old => LISTS[kind].same(old, entry));
+    if (at >= 0) items[at] = entry;
+    else items.push(entry);
+}
+
+export async function editItem(kind, book, id) {
+    const list = LISTS[kind];
+    const items = openBook(book, true)[list.key];
+    const old = items.find(item => item.id === id);
+    const fresh = kind === 'card' && book !== 'common' && isSingle() && !items.some(item => item.name === '{{char}}') ? { name: '{{char}}' } : {};
+    const element = dialog(`<h3>${old ? `${list.noun} 고치기` : `새 ${list.noun}`}</h3>${list.form(old ?? list.make(fresh))}${bookField(book)}`);
+    const target = () => element.querySelector('[data-book]').value;
+    const missing = () => {
+        const values = readForm(element);
+        return list.missing(values) || (openBook(target())[list.key].some(item => item !== old && list.same(item, values)) ? `그 공책에 이미 있는 ${list.noun}예요.`.replace('낱말예요', '낱말이에요') : '');
+    };
+    const save = saver(book);
+    if (!await popup(element, '저장', checked(missing)).show()) return;
+    const goal = target();
+    const entry = old ? Object.assign(old, readForm(element), list.edited) : list.make(readForm(element));
+    if (goal !== book || !old) {
+        if (old) items.splice(items.indexOf(old), 1);
+        openBook(goal, true)[list.key].push(entry);
+    }
+    await save();
+    if (goal !== book) await saveBook(goal);
+    desk.redraw();
+}
+
+export async function removeItem(kind, book, id) {
+    const items = openBook(book, true)[LISTS[kind].key];
+    const found = items.find(item => item.id === id);
+    if (!found || !await ctx().Popup.show.confirm(kind === 'word' ? '이 낱말을 지울까요?' : '이 말씨를 지울까요?', escape(LISTS[kind].title(found)), ERASE)) return;
+    items.splice(items.indexOf(found), 1);
+    await saveBook(book);
+    desk.redraw();
+}
+
+export async function clearItems(kind, book) {
+    const items = openBook(book, true)[LISTS[kind].key];
+    if (!await ctx().Popup.show.confirm(kind === 'word' ? '낱말을 모두 비울까요?' : '말씨를 모두 비울까요?', `‘${BOOKS[book]}’ 공책에 적은 ${items.length}개를 지워요. 되돌릴 수 없으니 필요하면 먼저 백업하세요.`, ERASE)) return;
+    items.length = 0;
+    await saveBook(book);
+    desk.redraw();
+}
+
+/**
+ * Drafts are only stored after the user has looked at them. Existing entries start unticked.
+ * @param {{kind: 'card'|'word', drafts: object[], items: object[]}[]} groups
+ */
+async function reviewDraft(groups, commit, note = '', bot = null) {
+    const only = groups.length === 1 && !bot ? groups[0] : null;
+    const element = dialog(`<h3>AI가 쓴 초안</h3>${note ? `<p class="nrt-hint">${escape(note)}</p>` : ''}<p class="nrt-hint">쓸 ${only ? LISTS[only.kind].noun : '것'}만 골라 주세요. 이름을 누르면 고칠 수 있어요.</p>
+${bot ? `<label class="nrt-tick"><input type="checkbox" data-bot-use checked><span>봇 종류: ${escape(bot.label)}</span></label>` : ''}
+${groups.map(({ kind, drafts, items }, at) => `<section data-group="${at}">${only ? '' : `<h4>${LISTS[kind].noun} ${drafts.length}개</h4>`}${drafts.map((draft, index) => {
+        const list = LISTS[kind];
+        const exists = items.some(old => list.same(old, draft));
+        return `<details class="nrt-draft" data-index="${index}"${only && drafts.length === 1 ? ' open' : ''}><summary><input type="checkbox" class="nrt-use"${exists ? '' : ' checked'} aria-label="${escape(list.title(draft))} 저장"> <b>${escape(list.title(draft))}</b>${exists ? '<i class="nrt-warn">체크하면 있던 것을 바꿔요</i>' : ''}${draft.check ? '<i class="nrt-warn">원작 확인 필요</i>' : ''}</summary>${list.form(draft)}</details>`;
+    }).join('')}</section>`).join('')}`);
+    const chosen = () => [...element.querySelectorAll('.nrt-draft')].filter(item => item.querySelector('.nrt-use').checked)
+        .map(item => ({ ...groups[item.closest('[data-group]').dataset.group], item }));
+    const missing = () => chosen().map(({ kind, item }) => LISTS[kind].missing(readForm(item))).find(Boolean) ?? '';
+    if (!await popup(element, only ? `고른 ${LISTS[only.kind].noun} 저장` : '고른 것 저장', checked(missing)).show()) return;
+    const count = {};
+    const useBot = Boolean(element.querySelector('[data-bot-use]')?.checked);
+    if (useBot) bot.save();
+    for (const { kind, drafts, items, item } of chosen()) {
+        const list = LISTS[kind];
+        const entry = list.make({ ...drafts[Number(item.dataset.index)], ...readForm(item) });
+        const old = items.find(one => list.same(one, entry));
+        // The AI does not decide this one, so a new draft keeps what the user chose before.
+        if (old && kind === 'card') for (const key of ['swear', 'swearStyle']) entry[key] ||= old[key] ?? '';
+        place(kind, items, entry);
+        count[list.noun] = (count[list.noun] ?? 0) + 1;
+    }
+    await commit();
+    const words = [useBot && '봇 종류', ...Object.entries(count).map(([noun, value]) => `${noun} ${value}개`)].filter(Boolean).join(', ');
+    if (words) toastr.success(`${words}를 저장했어요.`, '나랏말');
+}
+
+/** Runs one reading job with a cancel button on the page; the drafts are looked at after it. */
+async function read(title, work) {
+    const mine = desk.job = new AbortController();
+    desk.redraw();
+    const finish = () => {
+        if (desk.job === mine) desk.job = null;
+        desk.redraw();
+    };
+    try {
+        await work(mine, finish);
+    } catch (error) {
+        if (error.name !== 'AbortError') toastr.error(error.message, title, { escapeHtml: true });
+    } finally {
+        finish();
+    }
+}
+
+/** The user's own voice note, from what they wrote in this chat. */
+export async function draftOwn(book) {
+    if (desk.job) return;
+    const { cards } = openBook(book, true);
+    const save = saver(book);
+    await read('나랏말', async (mine, finish) => {
+        const drafts = await analyseUser(ownTurns(), languages().target, mine.signal);
+        finish();
+        if (drafts.length) await reviewDraft([{ kind: 'card', drafts, items: cards }], save);
+        else toastr.info('내 글에서 말씨를 찾지 못했어요.', '나랏말');
+    });
+}
+
+const RANGES = [[30, '최근 메시지 30개'], [100, '최근 메시지 100개'], [0, '이 채팅 전체']];
+
+/** Reads the card, the lorebook and the chat, and drafts voice notes and words together. */
+export async function scanAll(book) {
+    const character = currentCharacter();
+    if (!character || desk.job) return;
+    const chat = ctx().getCurrentChatId();
+    const element = dialog(`<h3>AI 스캔</h3>
+<p class="nrt-hint">${escape(character.name)}의 설명, 로어북, 대화를 읽고 이 이야기만의 낱말과 인물의 말씨를 찾아요. 이미 적은 것은 빼고 새것만 찾아요.</p>
+<label class="nrt-tick"><input type="checkbox" data-want="words" checked><span>낱말</span></label>
+<label class="nrt-tick"><input type="checkbox" data-want="cards" checked><span>말씨</span></label>
+${field('읽을 대화', `<select class="text_pole" data-range>${RANGES.map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select>`)}
+${bookField(book)}
+<p class="nrt-hint" data-cost aria-live="polite">양을 재는 중이에요.</p>`);
+    const range = element.querySelector('[data-range]');
+    const wants = () => ({ cards: element.querySelector('[data-want="cards"]').checked, words: element.querySelector('[data-want="words"]').checked });
+    const measure = async () => {
+        const count = range.value;
+        const label = element.querySelector('[data-cost]');
+        try {
+            const { parts, left } = await scanMaterial(character.avatar, Number(count));
+            if (range.value === count) label.textContent = `스캔 모델에 ${parts.length > 1 ? `${parts.length}번에 나눠` : '한 번'} 보내요.${left ? ` 너무 길어서 오래된 메시지 ${left}개는 읽지 않아요.` : ''} 저장을 누르기 전에는 아무것도 바뀌지 않아요.`;
+        } catch (error) {
+            label.textContent = error.message;
+        }
+    };
+    range.addEventListener('change', measure);
+    measure();
+    if (!await popup(element, '스캔 시작', { wide: false, ...checked(() => Object.values(wants()).some(Boolean) ? '' : '낱말과 말씨 가운데 하나는 골라 주세요.') }).show()) return;
+    if (ctx().getCurrentChatId() !== chat || desk.job) return;
+    const want = wants();
+    const goal = element.querySelector('[data-book]').value;
+    const own = characterScope(character.avatar, true);
+    const scope = goal === 'character' ? own : openBook(goal, true);
+    const save = saver(goal);
+    const all = key => [...commonScope()[key], ...(goal === 'chat' && chatScope().fresh[key] ? [] : own[key]), ...chatScope()[key]];
+    const known = all('cards').map(card => withNames(card, character.name, ctx().name1));
+    await read('스캔 실패', async (mine, finish) => {
+        const { parts } = await scanMaterial(character.avatar, Number(range.value));
+        const found = await scan({ parts, cards: known, words: all('words'), want, target: languages().target }, mine.signal, (index, total) => {
+            mine.note = `읽는 중이에요 (${index + 1}/${total})`;
+            desk.progress(mine.note);
+        });
+        finish();
+        const hero = card => cardNames(card).some(name => name.toLowerCase() === character.name.toLowerCase());
+        const single = goal !== 'common' && !ctx().groupId && (own.bot.type || found.type) === 'single';
+        const cards = single && !known.some(hero) && found.cards.some(card => card.main || hero(card)) ? useCharMacro(found.cards, character.name) : found.cards;
+        const groups = [{ kind: 'word', drafts: found.words, items: scope.words }, { kind: 'card', drafts: cards, items: scope.cards }].filter(group => group.drafts.length);
+        const unset = !own.bot.origin && !own.bot.type && (found.origin || found.type);
+        const bot = unset ? {
+            label: `${[found.origin && ORIGINS[found.origin], found.type && TYPES[found.type]].filter(Boolean).join(', ')}${found.work ? ` (${found.work})` : ''}`,
+            save: () => { Object.assign(own.bot, { origin: found.origin, type: found.type, work: found.work }); saveSettings(); },
+        } : null;
+        if (groups.length || bot) await reviewDraft(groups, save, found.failed ? `중간에 멈춰서 앞부분에서 찾은 것만 보여요. ${found.failed}` : '', bot);
+        else toastr.info('새로 찾은 낱말이나 말씨가 없어요.', '나랏말');
+    });
+}
+
+/** @param {object} values from the text the user selected */
+export async function addWord(element, start) {
+    const missing = () => LISTS.word.missing(readForm(element));
+    if (!await popup(element, '사전에 넣기', { wide: false, ...checked(missing) }).show()) return null;
+    const book = element.querySelector('[data-book]').value;
+    const entry = newWord({ ...start, ...readForm(element) });
+    place('word', openBook(book, true).words, entry);
+    await saveBook(book);
+    desk.redraw();
+    return entry;
+}

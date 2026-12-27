@@ -5,6 +5,7 @@ import { translateText } from './messages.js';
 import { stripMarkers } from './footnotes.js';
 import { isAlready, languageCode, languageLabel } from './language.js';
 import { seal, withoutSeals } from './seal.js';
+import { HAT } from './mascot.js';
 
 /** The last translated input: { chat, source, text }. Kept until it is sent, so the screen can show what was typed. */
 let draft = null;
@@ -24,7 +25,8 @@ export function refreshInputButton() {
     if (!button) return;
     const back = !running && draft && box().value === draft.text;
     button.hidden = !settings().enabled;
-    button.className = `interactable fa-solid ${running ? 'fa-spinner fa-spin-pulse' : back ? 'fa-rotate-left' : 'fa-language'}`;
+    button.className = `interactable${running ? ' fa-solid fa-spinner fa-spin-pulse' : back ? ' fa-solid fa-rotate-left' : ''}`;
+    button.innerHTML = running || back ? '' : HAT;
     button.title = running ? '번역 취소' : back ? '내가 쓴 글로 되돌리기' : `쓴 글을 ${languageLabel(languages().model)}로 번역`;
     button.setAttribute('aria-label', button.title);
 }

@@ -11,6 +11,9 @@ const EXTRAS = {
     idle: '<text x="158" y="52" class="nrt-z">z</text><text x="174" y="34" class="nrt-z nrt-z2">z</text>',
 };
 
+/** The gat alone, in one colour: the sign of 나랏말 on messages and beside the send button. */
+export const HAT = '<svg class="nrt-gat-sign" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m7.800 14.500.9-9q.2-2 2-2h2.600q1.800 0 2 2l.9 9z"/><ellipse cx="12" cy="14.800" rx="11.500" ry="2.900"/><path d="M6.500 18.200q1.200 3.600 5.500 3.600t5.500-3.600" fill="none" stroke="currentColor" stroke-width="1.500" stroke-linecap="round"/></svg>';
+
 export function mascot(state = 'idle', motion = true) {
     return `<svg class="nrt-colt nrt-${state}${motion ? ' nrt-motion' : ''}" viewBox="26 20 142 164" aria-hidden="true" focusable="false"><g class="nrt-face">
 <path d="M85 66C65 60 49 72 50 92 35 98 33 117 43 126 35 138 42 154 56 155c8 8 22 8 30-1z" fill="#7d4a2b"/>

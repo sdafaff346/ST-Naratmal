@@ -72,8 +72,8 @@ function mentions(haystack, name) {
     return haystack.includes(lower);
 }
 
-/** Only the people in the scene are sent. Without a match, the main cards (or the first few) stand in. */
-export function pickCards(cards, { source, context = '', speaker = '', single = false, limit = 8 }) {
+/** Cards in order of how much they matter here. 4 speaks, 3 is in the text, 2 is a main character, 1 was there before. */
+function rank(cards, { source, context = '', speaker = '' }) {
     const here = source.toLowerCase();
     const before = context.toLowerCase();
     const score = card => {
@@ -84,7 +84,17 @@ export function pickCards(cards, { source, context = '', speaker = '', single = 
         if (names.some(name => mentions(before, name))) return 1;
         return 0;
     };
-    const ranked = cards.map((card, index) => ({ card, index, value: score(card) })).sort((a, b) => b.value - a.value || a.index - b.index);
+    return cards.map((card, index) => ({ card, index, value: score(card) })).sort((a, b) => b.value - a.value || a.index - b.index);
+}
+
+const MOST = 8;
+
+/** People who speak or are named in the text itself. */
+export const presentCards = (cards, scene) => rank(cards, scene).filter(item => item.value >= 3).slice(0, MOST).map(item => item.card);
+
+/** Only the people in the scene are sent. Without a match, the main cards (or the first few) stand in. */
+export function pickCards(cards, { single = false, limit = MOST, ...scene }) {
+    const ranked = rank(cards, scene);
     const picked = ranked.filter(item => item.value > 0);
     return (picked.length ? picked : ranked.slice(0, single ? 1 : 3)).slice(0, limit).map(item => item.card);
 }

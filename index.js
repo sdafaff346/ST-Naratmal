@@ -1,18 +1,18 @@
 import { ctx, renameCharacter, settings } from './src/store.js';
 import { cancel, isBusy, isUnwanted, keepTyped, markButtons, recordOf, refresh, toggle, translateMessage, translateOutgoing, whenChanged } from './src/messages.js';
+import { toggleFootnote } from './src/footnotes.js';
+import { HAT } from './src/mascot.js';
 import { createInputButton, refreshInputButton, takeDraft } from './src/input.js';
 import { adopt } from './src/records.js';
-import { askRemove, createPanel, openCompare, refreshCount, refreshPanel, runBulk, toggleFootnote } from './src/ui.js';
+import { askAgain, createPanel, refreshCount, refreshPanel, runBulk } from './src/panel.js';
+import { createCatcher, foldAll, followSheet, pressHat, whenOutdated } from './src/sheet.js';
 
-const BUTTONS = `
-<div class="mes_button nrt-toggle fa-solid fa-language" title="나랏말로 번역"></div>
-<div class="mes_button nrt-again nrt-needs fa-solid fa-rotate" title="다시 번역" hidden></div>
-<div class="mes_button nrt-compare nrt-needs fa-solid fa-scale-balanced" title="원문과 비교하고 고치기" hidden></div>
-<div class="mes_button nrt-remove nrt-needs fa-solid fa-eraser" title="번역만 지우기" hidden></div>`;
+/** One button for everything: it translates, and then unfolds the translation. */
+const BUTTON = `<div class="mes_button nrt-hat" role="button" tabindex="0" title="나랏말로 번역">${HAT}</div>`;
 
 function addButtons(root) {
-    for (const holder of root.querySelectorAll('.extraMesButtons')) {
-        if (!holder.querySelector('.nrt-toggle')) holder.insertAdjacentHTML('afterbegin', BUTTONS);
+    for (const holder of root.querySelectorAll('.mes_buttons')) {
+        if (!holder.querySelector('.nrt-hat')) holder.insertAdjacentHTML('afterbegin', BUTTON);
     }
 }
 
@@ -28,29 +28,22 @@ function markAll() {
 }
 
 async function onClick(event) {
-    const target = event.target.closest?.('.nrt-toggle, .nrt-again, .nrt-compare, .nrt-remove, .nrt-fn, .custom-nrt-fn');
+    const target = event.target.closest?.('.nrt-hat, .nrt-fn, .custom-nrt-fn');
     const element = target?.closest('#chat .mes[mesid]');
     if (!element) return;
     const message = ctx().chat[Number(element.getAttribute('mesid'))];
     if (!message) return;
     if (target.matches('.nrt-fn, .custom-nrt-fn')) {
         toggleFootnote(target, recordOf(message));
-    } else if (target.matches('.nrt-remove')) {
-        await askRemove(message);
     } else if (!settings().enabled) {
         toastr.info('나랏말이 꺼져 있어요. 확장 설정에서 켜 주세요.', '나랏말');
-    } else if (target.matches('.nrt-toggle')) {
-        if (isBusy(message)) cancel(message);
-        else {
-            // Another translator shows what the user typed here: keep those words and turn to the sent text.
-            if (message.is_user && !recordOf(message) && message.extra?.display_text) adopt({ message, extra: message.extra, mes: message.mes });
-            await toggle(message);
-        }
-    } else if (target.matches('.nrt-again')) {
-        if (recordOf(message)?.manual && !await ctx().Popup.show.confirm('다시 번역할까요?', '직접 고친 번역은 비교 화면의 이전 번역에 남아요.', { okButton: '다시 번역', cancelButton: '취소' })) return;
-        await translateMessage(message, { force: true });
+    } else if (isBusy(message)) {
+        cancel(message);
     } else {
-        await openCompare(message);
+        // Another translator shows what the user typed here: keep those words.
+        if (message.is_user && !recordOf(message) && message.extra?.display_text) adopt({ message, extra: message.extra, mes: message.mes });
+        if (recordOf(message)) await pressHat(message, element);
+        else await toggle(message);
     }
 }
 
@@ -118,6 +111,7 @@ function listen() {
     eventSource.on(eventTypes.MESSAGE_UPDATED, id => { refresh(Number(id), auto()); });
     eventSource.on(eventTypes.CHAT_CHANGED, () => {
         fresh.clear();
+        foldAll();
         markAll();
         refreshPanel();
         refreshInputButton();
@@ -134,9 +128,20 @@ ctx().eventSource.on(ctx().eventTypes.APP_READY, () => {
     addButtons(document.getElementById('message_template') ?? document.createElement('div'));
     createPanel();
     createInputButton();
-    whenChanged(refreshCount);
+    createCatcher();
+    whenOutdated(askAgain);
+    whenChanged(message => {
+        followSheet(message);
+        refreshCount();
+    });
     markAll();
     listen();
     registerCommands();
     document.addEventListener('click', onClick);
+    document.addEventListener('keydown', event => {
+        if (event.target.matches?.('.nrt-hat') && ['Enter', ' '].includes(event.key)) {
+            event.preventDefault();
+            onClick(event);
+        }
+    });
 });

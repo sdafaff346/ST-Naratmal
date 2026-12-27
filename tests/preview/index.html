@@ -8,13 +8,13 @@
 body{margin:0;background:var(--bg);color:var(--SmartThemeBodyColor);font:15px/1.6 "Noto Sans KR","Malgun Gothic",sans-serif}
 main{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:20px;max-width:1100px;margin:auto;padding:16px}
 @media(max-width:800px){main{grid-template-columns:minmax(0,1fr);padding:10px}}
-.mes{padding:10px 0;border-bottom:1px solid #8884}.mes_text p{margin:.4em 0}.extraMesButtons{float:right;display:flex;gap:12px}.mes_button{cursor:pointer;opacity:.6}
+.mes{padding:10px 0;border-bottom:1px solid #8884}.mes_text p{margin:.4em 0}.mes_buttons{float:right;display:flex;gap:12px}.mes_button{cursor:pointer;opacity:.6}
 .text_pole{background:var(--field);color:inherit;border:1px solid #8886;border-radius:5px;padding:5px 8px;font:inherit}
 .inline-drawer{background:var(--SmartThemeBlurTintColor);padding:8px 12px;border-radius:8px}.inline-drawer-toggle{display:flex;justify-content:space-between}
 dialog{background:var(--SmartThemeBlurTintColor);color:inherit;border:1px solid #8886;border-radius:10px;width:min(900px,94vw);max-height:92vh;overflow:auto;box-sizing:border-box}
 #toasts{position:fixed;top:8px;right:8px;z-index:9;display:grid;gap:6px;max-width:300px}#toasts div{background:#345;color:#fff;padding:8px 12px;border-radius:6px}
 </style></head>
-<body><main><div><div id="chat"></div><div id="rightSendForm" style="display:flex;gap:10px;align-items:center;margin-top:12px"><textarea id="send_textarea" class="text_pole" style="flex:1"></textarea><div id="send_but" class="fa-solid fa-paper-plane"></div></div></div><div id="extensions_settings2"></div></main><div id="toasts"></div><div id="message_template" hidden><div class="mes"><div class="extraMesButtons"></div></div></div>
+<body><main><div><div id="chat"></div><div id="rightSendForm" style="display:flex;gap:10px;align-items:center;margin-top:12px"><textarea id="send_textarea" class="text_pole" style="flex:1"></textarea><div id="send_but" class="fa-solid fa-paper-plane"></div></div></div><div id="extensions_settings2"></div></main><div id="toasts"></div><div id="message_template" hidden><div class="mes"><div class="mes_buttons"></div></div></div>
 <script type="module">
 // A stand-in for SillyTavern: same event order and swipe/extra handling as release 1.20.1, with a scripted model.
 const handlers = {};
@@ -24,7 +24,7 @@ const eventTypes = Object.fromEntries(names.map(name => [name, name]));
 const st = globalThis.st = { calls: [], saves: 0, mode: 'ok', delay: 300, eventSource, eventTypes };
 const formatted = text => text.split(/\n\s*\n/).map(part => /^<(details|div)/.test(part) ? part : `<p>${part.replace(/\n/g, '<br>').replace(/\*([^*]+)\*/g, '<em>$1</em>').replace(/class="nrt/g, 'class="custom-nrt')}</p>`).join('');
 const draw = id => { document.querySelector(`.mes[mesid="${id}"] .mes_text`).innerHTML = formatted(st.context.chat[id].extra?.display_text ?? st.context.chat[id].mes); };
-const add = id => { const m = st.context.chat[id]; document.querySelector('#chat').insertAdjacentHTML('beforeend', `<div class="mes" mesid="${id}"><div class="extraMesButtons"></div><b>${m.name}</b><div class="mes_text"></div></div>`); draw(id); };
+const add = id => { const m = st.context.chat[id]; document.querySelector('#chat').insertAdjacentHTML('beforeend', `<div class="mes" mesid="${id}"><div class="mes_buttons"></div><b>${m.name}</b><div class="mes_text"></div></div>`); draw(id); };
 const notes = '<notes>no cap || 거짓말 아니고 진심이라는 말 || 진짜로\nplead the Fifth || 대답을 거부하겠다는 말 || 묵비권</notes>';
 const answers = {
     ok: m => { const s = m[1].content.match(/<source>\n([\s\S]*)\n<\/source>/)?.[1] ?? '';

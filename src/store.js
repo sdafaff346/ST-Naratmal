@@ -1,6 +1,7 @@
 // Settings (global and per character) live in extensionSettings, per-chat data in chatMetadata.
 
-import { fillNames, withNames } from './cards.js';
+import { fillNames, mergeCards, withNames } from './cards.js';
+import { mergeWords } from './words.js';
 
 export const KEY = 'naratmal';
 export const ctx = () => SillyTavern.getContext();
@@ -64,6 +65,7 @@ function fill(data) {
     for (const key of SCOPE_TEXTS) if (typeof data[key] !== 'string') data[key] = '';
     if (!Array.isArray(data.cards)) data.cards = [];
     if (!Array.isArray(data.words)) data.words = [];
+    if (!Array.isArray(data.fixes)) data.fixes = [];
     if (!isObject(data.language)) data.language = { target: '', model: '' };
     if (!isObject(data.fresh)) data.fresh = { cards: false, words: false };
     if (!isObject(data.bot)) data.bot = { origin: '', work: '', type: '' };
@@ -121,14 +123,18 @@ export function chatCharacters() {
     return one ? [one] : [];
 }
 
+/** The character who wrote a message; every member when that is unclear. */
+export function speakersOf(message) {
+    const members = chatCharacters();
+    if (members.length < 2 || message.is_user) return members;
+    const own = members.filter(item => message.original_avatar ? item.avatar === message.original_avatar : item.name === message.name);
+    return own.length ? own : members;
+}
+
 /** Everything that applies to one message. */
 export function resolveScopes(message) {
     const members = chatCharacters();
-    let speakers = members;
-    if (members.length > 1 && !message.is_user) {
-        const own = members.filter(item => message.original_avatar ? item.avatar === message.original_avatar : item.name === message.name);
-        if (own.length) speakers = own;
-    }
+    const speakers = speakersOf(message);
     const common = commonScope();
     const own = speakers.map(item => characterScope(item.avatar));
     const everyone = members.map(item => characterScope(item.avatar));
@@ -147,10 +153,13 @@ export function resolveScopes(message) {
         outInstructions: told('outInstruction'),
         banned: Object.values(field('banned')),
         dictionaries: Object.values(field('dictionary')),
-        characterCards: chat.fresh.cards ? [] : members.flatMap((item, index) => everyone[index].cards.map(card => withNames(card, item.name, ctx().name1))),
-        chatCards: chat.cards.map(card => withNames(card, speakers[0]?.name, ctx().name1)),
-        characterWords: chat.fresh.words ? [] : everyone.flatMap(scope => scope.words),
-        chatWords: chat.words,
+        // The closer book wins: this chat, then the character, then all chats.
+        cards: mergeCards(mergeCards(
+            common.cards.map(card => withNames(card, speakers[0]?.name, ctx().name1)),
+            chat.fresh.cards ? [] : members.flatMap((item, index) => everyone[index].cards.map(card => withNames(card, item.name, ctx().name1))),
+        ), chat.cards.map(card => withNames(card, speakers[0]?.name, ctx().name1))),
+        words: mergeWords(mergeWords(common.words, chat.fresh.words ? [] : everyone.flatMap(scope => scope.words)), chat.words),
+        fixes: [...own.flatMap(scope => scope.fixes), ...chat.fixes],
         bot: { ...bot, type: bot.type || (members.length > 1 ? 'multi' : '') },
     };
 }

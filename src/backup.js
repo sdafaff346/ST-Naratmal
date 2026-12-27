@@ -25,6 +25,7 @@ function cleanScope(raw) {
         bot: { origin: '', work: typeof scope.bot?.work === 'string' ? scope.bot.work : '', type: '' },
     };
     for (const [key, allowed] of Object.entries(BOT)) if (allowed.includes(scope.bot?.[key])) clean.bot[key] = scope.bot[key];
+    clean.fixes = (Array.isArray(scope.fixes) ? scope.fixes : []).filter(item => isObject(item) && typeof item.before === 'string' && typeof item.after === 'string').map(({ before, after }) => ({ before, after }));
     for (const key of SCOPE_TEXTS) clean[key] = typeof scope[key] === 'string' ? scope[key] : '';
     return clean;
 }
@@ -51,14 +52,15 @@ export function readBackup(text) {
     return { general, common: cleanScope(data.common), characters };
 }
 
-export function countBackup({ characters }) {
-    const sum = key => characters.reduce((total, [, scope]) => total + scope[key].length, 0);
+export function countBackup({ common, characters }) {
+    const sum = key => characters.reduce((total, [, scope]) => total + scope[key].length, common[key].length);
     return { characters: characters.length, cards: sum('cards'), words: sum('words') };
 }
 
 function addMissing(scope, extra) {
     for (const key of SCOPE_TEXTS) if (!scope[key].trim()) scope[key] = extra[key];
     if (!scope.bot.origin && !scope.bot.type) scope.bot = extra.bot;
+    scope.fixes.push(...extra.fixes.filter(item => !scope.fixes.some(old => old.before === item.before)));
     scope.cards.push(...extra.cards.filter(card => !scope.cards.some(old => sameCard(old, card))));
     scope.words.push(...extra.words.filter(word => !scope.words.some(old => sameWord(old, word))));
 }

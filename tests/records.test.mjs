@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyRecords, adoptForeign, clearForeign, countForeign, makeRecords, matchRecords, readRecords, wipeRecords } from '../src/records.js';
-import { hash, isUnwanted, removeTranslations, translated, untranslated } from '../src/messages.js';
+import { hash } from '../src/hash.js';
+import { isUnwanted, removeTranslations, translated, untranslated } from '../src/messages.js';
 import { newCard, useCharMacro, withNames } from '../src/cards.js';
 import { languages } from '../src/store.js';
 

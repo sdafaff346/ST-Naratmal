@@ -2,7 +2,8 @@
 // translators left, and wipe them. Records are matched by the text itself, so message numbers do not matter.
 
 import { KEY, STYLES, ctx } from './store.js';
-import { KEEP, cancelAll, hash, pastOf, prepare, recordOf, strip } from './messages.js';
+import { hash } from './hash.js';
+import { KEEP, cancelAll, pastOf, prepare, recordOf, strip } from './messages.js';
 
 const APP = 'naratmal-records';
 const FOREIGN = ['display_text', 'reasoning_display_text'];
@@ -99,7 +100,7 @@ export function readRecords(text) {
     } catch {
         throw new Error('파일이 깨졌거나 번역 기록 파일이 아니에요.');
     }
-    if (data?.app === 'naratmal-backup') throw new Error('설정 백업 파일이에요. 아래 백업의 불러오기를 써 주세요.');
+    if (data?.app === 'naratmal-backup') throw new Error('설정 백업 파일이에요. 아래의 백업 불러오기를 써 주세요.');
     if (!isObject(data) || data.app !== APP || !Array.isArray(data.records)) throw new Error('나랏말 번역 기록 파일이 아니에요.');
     if (data.version !== 1) throw new Error('더 새로운 나랏말에서 만든 파일이에요. 나랏말을 먼저 업데이트해 주세요.');
     const records = new Map(data.records.filter(raw => whole(raw) && typeof raw.hash === 'string' && ['in', 'out'].includes(raw.direction)).map(raw => [raw.hash, {
