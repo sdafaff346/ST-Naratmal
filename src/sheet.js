@@ -8,7 +8,7 @@ import { stripMarkers } from './footnotes.js';
 import { paint } from './theme.js';
 import { addWord, bookField, desk, wordForm } from './notebook.js';
 import { askRemove } from './vault.js';
-import { button, dialog, escape, mainButton, modelChoices, oneLine, options, pony, styleNames } from './parts.js';
+import { button, dialog, escape, field, mainButton, modelChoices, oneLine, options, pony, styleNames } from './parts.js';
 
 /** message object -> { element, record, view, ... } for the sheets that are open */
 const open = new Map();
@@ -40,7 +40,7 @@ ${notes(record)}`;
 function askView({ record }) {
     const now = record.style ?? settings().style;
     return `<p>지금 번역 옆에 놓을 번역을 하나 더 받아요. 마음에 드는 문단만 골라 쓸 수 있어요.</p>
-<p class="nrt-says"><select class="nrt-word" data-ask="style" aria-label="번역 방식">${options(styleNames, now === 'vivid' ? 'natural' : 'vivid')}</select> 옮기고, <select class="nrt-word" data-ask="profile" aria-label="모델">${options(modelChoices({ '': '지금 연결된 모델' }, settings().profile), settings().profile)}</select>에 맡겨요.</p>
+<div class="nrt-pair">${field('번역 방식', `<select class="text_pole" data-ask="style">${options(styleNames, now === 'vivid' ? 'natural' : 'vivid')}</select>`)}${field('모델', `<select class="text_pole" data-ask="profile">${options(modelChoices({ '': '지금 연결된 모델' }, settings().profile), settings().profile)}</select>`)}</div>
 <div class="nrt-row">${mainButton('get', '받기')}${button('back', '그만두기')}</div>`;
 }
 

@@ -1,4 +1,4 @@
-// The settings: one page of sentences whose words can be changed, a shelf with three notebooks, and two pages behind it.
+// The settings: one page with a shelf of three notebooks, and two pages behind it.
 
 import { KEY, NUMBERS, chatCharacters, chatScope, clamp, ctx, saveChatScope, saveSettings, settings } from './store.js';
 import { LANGUAGES, languageLabel } from './language.js';
@@ -47,32 +47,38 @@ function staleNote() {
     return count ? `<div class="nrt-alert"><span>공책이 바뀐 뒤 그대로인 번역이 ${count}개 있어요.</span>${button('redo', '골라서 다시 옮기기')}</div>` : '';
 }
 
-const word = (name, label, map, value) => `<select class="nrt-word" ${name} aria-label="${label}">${options(map, value)}</select>`;
-const setting = (key, label, map) => word(`data-set="${key}"`, label, map, String(settings()[key]));
+/** One setting on one line: its name on the left, the control on the right. */
+const row = (label, control, hint = '') => `<label class="nrt-check"><span>${label}${hint ? `<small>${hint}</small>` : ''}</span>${control}</label>`;
+const choice = (name, map, value) => `<select class="text_pole nrt-value" ${name}>${options(map, value)}</select>`;
+const pick = (key, label, map, hint) => row(label, choice(`data-set="${key}"`, map, String(settings()[key])), hint);
+const check = (key, label, hint) => row(label, `<input type="checkbox" class="nrt-switch" data-set="${key}"${settings()[key] ? ' checked' : ''}>`, hint);
+const group = (title, body) => `<section class="nrt-group"><h4>${title}</h4>${body}</section>`;
 
-function languageWord(name, label, value, first = {}) {
+function languageRow(name, label, value, first = {}) {
     const known = { ...first, ...LANGUAGES };
     if (!Object.hasOwn(known, value)) known[value] = value;
-    return word(name, label, { ...known, '*': '직접 적기…' }, value);
+    return row(label, choice(name, { ...known, '*': '직접 적기…' }, value));
 }
 
-/** Inside a chat the sentence speaks about that chat; outside it sets what new chats begin with. */
+/** Inside a chat this speaks about that chat; outside it sets what new chats begin with. */
 function languageOf(key, label) {
-    if (!inChat()) return languageWord(`data-set="${key}"`, label, settings()[key]);
-    return languageWord(`data-lang="${key}"`, label, chatScope().language[key], { '': `기본 언어: ${languageLabel(settings()[key])}` });
+    if (!inChat()) return languageRow(`data-set="${key}"`, label, settings()[key]);
+    return languageRow(`data-lang="${key}"`, label, chatScope().language[key], { '': `기본: ${languageLabel(settings()[key])}` });
 }
 
-function says() {
+const stylePart = () => `<section class="nrt-group"><h4 id="nrt-style">번역 방식</h4>
+<div class="nrt-styles" role="radiogroup" aria-labelledby="nrt-style">${Object.entries(styleNames).map(([key, name]) => `<label><input type="radio" name="nrt-style" data-set="style" value="${key}"${settings().style === key ? ' checked' : ''}><span>${name}</span></label>`).join('')}</div>
+<p class="nrt-hint">${STYLE[settings().style][1]}</p></section>`;
+
+function basics() {
     const data = settings();
-    return `<div class="nrt-says">
-<p>나는 ${languageOf('target', '내가 읽을 언어')} 답변을 읽고, AI는 ${languageOf('model', 'AI에게 보낼 언어')} 글을 읽어요.</p>
-<p>답변은 ${setting('style', '번역 방식', styleNames)} 옮기고, 도착하면 ${setting('autoIn', '답변 자동 번역', { true: '바로 옮겨요', false: '누를 때만 옮겨요' })}</p>
-<p>내 글은 보낼 때 ${setting('autoOut', '내 글 자동 번역', { false: '그대로 보내요', true: '알아서 옮겨 보내요' })}</p>
-<p>역주는 ${setting('footnotes', '역주', { off: '달지 않아요', few: '꼭 필요할 때만 달아요', many: '자세히 달아요' })}${data.footnotes === 'off' ? '' : ` ${setting('footnoteMode', '역주 보는 방법', { tap: '번호를 눌러서', below: '문단 바로 아래에서', end: '글 맨 아래에서' })} 봐요.`}</p>
-<p>번역은 ${word('data-set="profile"', '번역할 모델', modelChoices({ '': '지금 연결된 모델' }, data.profile), data.profile)}에, AI 스캔은 ${word('data-set="helper"', '스캔할 모델', modelChoices({ '': '번역과 같은 모델', current: '지금 연결된 모델' }, data.helper), data.helper)}에 맡겨요.</p>
-<p>다 옮긴 글은 ${setting('review', '한 번 더 다듬기', { false: '바로 보여 줘요', true: '한 번 더 다듬어요' })}</p>
-</div>
-<p class="nrt-hint">색이 있는 말을 누르면 바꿀 수 있어요. ‘${STYLE[data.style][0]}’: ${STYLE[data.style][1]}${data.review ? ' 한 번 더 다듬으면 시간과 비용이 약 두 배예요.' : ''}</p>`;
+    return `${group('답변', `${check('autoIn', '도착하면 바로 번역')}
+${check('review', '한 번 더 다듬기', '시간과 비용이 약 두 배예요.')}
+${pick('footnotes', '역주', { off: '달지 않기', few: '꼭 필요할 때만', many: '자세히' })}
+${data.footnotes === 'off' ? '' : pick('footnoteMode', '역주 보는 곳', { tap: '번호를 누르면', below: '문단 바로 아래', end: '글 맨 아래' })}`)}
+${group('내 글', check('autoOut', '보낼 때 바로 번역', '화면에는 내가 쓴 글이 그대로 남아요.'))}
+${group(inChat() ? '이 채팅의 언어' : '언어', `${languageOf('target', '내가 읽을 언어')}${languageOf('model', 'AI가 읽을 언어')}`)}
+${group('맡길 모델', `${field('번역', choice('data-set="profile"', modelChoices({ '': '지금 연결된 모델' }, data.profile), data.profile))}${field('AI 스캔', choice('data-set="helper"', modelChoices({ '': '번역과 같은 모델', current: '지금 연결된 모델' }, data.helper), data.helper))}`)}`;
 }
 
 function cover(book) {
@@ -85,10 +91,11 @@ function cover(book) {
 function homePage() {
     return `${staleNote()}
 <div class="nrt-row nrt-work">${workRow()}</div>
-${says()}
-<h4>공책</h4>
+${stylePart()}
+<section class="nrt-group"><h4>공책</h4>
 <div class="nrt-shelf">${Object.keys(BOOKS).map(cover).join('')}</div>
-<p class="nrt-hint">낱말, 말씨, 지시문, 금지어를 적어 두는 곳이에요. 서로 다르면 ‘이 채팅’, ‘이 캐릭터’, ‘모든 채팅’ 순서로 따라요.</p>
+<p class="nrt-hint">낱말, 말씨, 지시문, 금지어를 적어 두는 곳이에요. 서로 다르면 ‘이 채팅’, ‘이 캐릭터’, ‘모든 채팅’ 순서로 따라요.</p></section>
+${basics()}
 <div class="nrt-row nrt-doors">${button('go', '번역 기록과 백업', 'data-page="vault"')}${button('go', '세부 설정', 'data-page="more"')}</div>`;
 }
 
@@ -158,15 +165,15 @@ ${page === 'character' ? fold('bot', '봇 종류', '', botPart(scope.bot)) : ''}
 
 // ---- details
 
-const check = (key, label, hint = '') => `<label class="nrt-check"><span>${label}${hint ? `<small>${hint}</small>` : ''}</span><input type="checkbox" class="nrt-switch" data-set="${key}"${settings()[key] ? ' checked' : ''}></label>`;
 const number = key => `<input class="text_pole" type="number" data-set="${key}" min="${NUMBERS[key][0]}" max="${NUMBERS[key][1]}" value="${settings()[key]}">`;
 
 function morePage() {
-    return `<div class="nrt-says"><p>화면은 ${setting('theme', '화면 색', { auto: '실리태번 테마에 맞추고', light: '밝게 하고', dark: '어둡게 하고' })}, 망아지는 ${setting('pony', '망아지', { move: '움직여요', still: '가만히 있어요', off: '숨어 있어요' })}</p>
-<p>새 채팅에서 나는 ${languageWord('data-set="target"', '내가 읽을 언어 (기본)', settings().target)} 답변을 읽고, AI는 ${languageWord('data-set="model"', 'AI에게 보낼 언어 (기본)', settings().model)} 글을 읽어요.</p></div>
+    return `${group('화면', `${pick('theme', '화면 색', { auto: '실리태번 테마에 맞추기', light: '밝게', dark: '어둡게' })}${pick('pony', '망아지', { move: '움직이기', still: '가만히 있기', off: '숨기기' })}`)}
+${group('새 채팅의 기본 언어', `${languageRow('data-set="target"', '내가 읽을 언어', settings().target)}${languageRow('data-set="model"', 'AI가 읽을 언어', settings().model)}`)}
+<section class="nrt-group"><h4>번역</h4>
 ${check('notes', '속뜻 풀이 남기기', '농담과 슬랭이 왜 통하는지 먼저 풀이하고 옮겨요.')}
 ${check('scene', '말높이 이어 가기', '누가 누구에게 존댓말이나 반말을 쓰는지 다음 답변에서도 이어 가요.')}
-${check('learn', '내가 고친 번역에서 배우기', '고친 문장을 캐릭터 공책에 모아 다음 번역에 참고해요.')}
+${check('learn', '내가 고친 번역에서 배우기', '고친 문장을 캐릭터 공책에 모아 다음 번역에 참고해요.')}</section>
 <section>${field('함께 읽을 앞 대화 수', number('contextCount'), '많을수록 문맥을 잘 알지만 비용이 늘어요.')}
 <div class="nrt-pair">${field('응답 길이 (토큰)', number('maxTokens'), '모델이 생각하는 길이도 여기서 빠져요. 끊기면 알아서 늘려 다시 받아요.')}${field('기다리는 시간 (초)', number('timeout'))}</div>
 ${field('건드리지 않을 태그', `<input class="text_pole" data-set="skipTags" value="${escape(settings().skipTags)}" placeholder="예: status, memo">`, '이 태그 안의 글은 번역하지 않아요. 쉼표로 나눠요.')}</section>`;
@@ -207,7 +214,7 @@ export function refreshPanel() {
 /** Redraws after work in the background without losing what is being typed. */
 function redraw() {
     if (!root) return;
-    const typing = root.contains(document.activeElement) && document.activeElement.matches('textarea, input:not([type="checkbox"])') ? document.activeElement : null;
+    const typing = root.contains(document.activeElement) && document.activeElement.matches('textarea, input:not([type="checkbox"], [type="radio"])') ? document.activeElement : null;
     const key = typing && ['text', 'bot', 'set'].find(name => typing.dataset[name]);
     const name = key && typing.dataset[key];
     const at = key && typing.type !== 'number' ? [typing.selectionStart, typing.selectionEnd] : null;
@@ -341,7 +348,7 @@ function onChange({ target }) {
     if (['footnotes', 'footnoteMode'].includes(set)) showAll();
     if (REDRAW.has(set)) {
         refreshPanel();
-        root.querySelector(`[data-set="${set}"]`)?.focus();
+        (root.querySelector(`[data-set="${set}"]:checked`) ?? root.querySelector(`[data-set="${set}"]`))?.focus({ preventScroll: true });
     }
     if (bot === 'origin') refreshPanel();
 }
