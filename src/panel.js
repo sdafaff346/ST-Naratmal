@@ -8,7 +8,7 @@ import { mascot } from './mascot.js';
 import { bulkRunning, outdated, ownTurns, recordOf, showAll, stopBulk, translateAgain, translateAll, translated, untranslated } from './messages.js';
 import { stripMarkers } from './footnotes.js';
 import { BOOKS, ORIGINS, OWN_NEEDED, SWEAR, TYPES, WORD_KINDS, canOpen, clearItems, currentCharacter, desk, draftOwn, editItem, openBook, removeItem, saveBook, scanAll } from './notebook.js';
-import { STYLE, button, dialog, escape, field, mainButton, modelChoices, options, pickMessages, pony, popup } from './parts.js';
+import { STYLE, button, dialog, escape, field, mainButton, modelChoices, options, pickMessages, pony, popup, styleNames } from './parts.js';
 import { openBackup, openRecords, vaultActions, vaultPage } from './vault.js';
 
 const TEXTS = {
@@ -70,8 +70,6 @@ function languageOf(key, label) {
 
 const icon = name => `<i class="fa-solid fa-${name}" aria-hidden="true"></i>`;
 const SHADES = { auto: '테마와 맞추기', light: '밝게', dark: '어둡게' };
-/** Short enough to stand side by side; the line below says what each one does. */
-const MANNERS = { close: '원문 가깝게', natural: '자연스럽게', vivid: '생생하게' };
 const NOTES = { off: '달지 않기', few: '꼭 필요할 때만', many: '자세히' };
 
 const translators = () => modelChoices({ '': '지금 연결된 모델' }, settings().profile);
@@ -92,7 +90,7 @@ function homePage() {
     const language = inChat() ? chatScope().language : {};
     return `${staleNote()}
 <div class="nrt-row nrt-work">${workRow()}</div>
-${group('번역 방식', `${segments('style', '번역 방식', MANNERS)}<p class="nrt-hint">${STYLE[data.style][1]}</p>`)}
+${group('번역 방식', `${segments('style', '번역 방식', styleNames)}<p class="nrt-hint">${STYLE[data.style][1]}</p>`)}
 ${group('바로 번역', `${check('autoIn', '답변이 도착하면')}${check('autoOut', '내 글을 보낼 때')}`)}
 ${group('서책', `<p class="nrt-hint">낱말과 말씨를 적어 두는 곳이에요. 서로 다르면 위에 있는 서책부터 따라요.</p>${['chat', 'character', 'common'].map(bookRow).join('')}`)}
 ${group('설정', `${door('language', '언어', languageLabel(language.target || data.target))}
@@ -237,8 +235,14 @@ function redraw() {
     if (again && at) again.setSelectionRange(...at);
 }
 
-/** Keeps the count right without redrawing the page. */
+let counting = 0;
+/** Keeps the count right without redrawing the page. Many changes at once are counted once. */
 export function refreshCount() {
+    clearTimeout(counting);
+    counting = setTimeout(recount, 60);
+}
+
+function recount() {
     if (!root) return;
     const own = root.querySelector('[data-act="ai-me"]');
     if (own) own.outerHTML = ownButton();
@@ -394,7 +398,12 @@ async function onClick(event) {
     if (!target) return;
     const { page: next, act } = target.dataset;
     if (next) return go(next);
-    await actions[act]?.(target.dataset);
+    try {
+        await actions[act]?.(target.dataset);
+    } catch (error) {
+        console.error('[나랏말]', error);
+        toastr.error(error.message, '나랏말', { escapeHtml: true });
+    }
     if (vaultActions[act]) refreshPanel();
 }
 

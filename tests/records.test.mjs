@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyRecords, adoptForeign, clearForeign, countForeign, makeRecords, matchRecords, readRecords, wipeRecords } from '../src/records.js';
 import { hash } from '../src/hash.js';
-import { isUnwanted, removeTranslations, translated, untranslated } from '../src/messages.js';
+import { isUnwanted, removeTranslations, saveEdit, translated, untranslated } from '../src/messages.js';
 import { newCard, useCharMacro, withNames } from '../src/cards.js';
 import { languages } from '../src/store.js';
 
@@ -118,4 +118,14 @@ test('chosen translations go, the original stays', async () => {
     assert.equal(isUnwanted(two), true);
     assert.equal(chat[2].extra.naratmal.text, '뜨거운 차.');
     assert.equal(await removeTranslations([two]), 0);
+});
+
+test('a footnote whose number was deleted by hand goes away', async () => {
+    extensionSettings.naratmal = { learn: false };
+    chat = [reply('Rye and spelt.', record('Rye and spelt.', '호밀⟦n1⟧과 스펠트밀⟦n2⟧.', { footnotes: ['검은 빵에 써요.', '옛날 밀이에요.'] }))];
+    await saveEdit(chat[0], '호밀과 스펠트밀⟦n2⟧.');
+    assert.equal(chat[0].extra.naratmal.text, '호밀과 스펠트밀⟦n1⟧.');
+    assert.deepEqual(chat[0].extra.naratmal.footnotes, ['옛날 밀이에요.']);
+    assert.equal(chat[0].extra.naratmal.past[0].footnotes.length, 2);
+    delete extensionSettings.naratmal;
 });

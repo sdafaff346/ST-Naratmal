@@ -134,3 +134,19 @@ test('people keep their background in every style', () => {
         assert.match(system.content, /not with a proverb/);
     }
 });
+test('an apology in the target language is a refusal, a sorry character is not', async () => {
+    const sorry = '죄송하지만 이 내용은 번역해 드릴 수 없어요.';
+    await assert.rejects(translate(job('She slams the door and shouts at the baker.'), async () => sorry), /거절/);
+    const line = '미안하지만 도와줄 수 없어.';
+    assert.equal((await translate(job('Sorry, I can\'t help you.'), async () => line)).text, line);
+    assert.equal((await translate(job('He shook his head. No way.'), async () => full(line))).text, line);
+});
+test('one long paragraph is cut between sentences when it does not fit', async () => {
+    const source = Array.from({ length: 40 }, (_, i) => `Loaf number ${i + 100} is still warm.`).join(' ');
+    const out = await translate(job(source), async messages => {
+        const found = messages[1].content.match(/<source>\n([\s\S]*)\n<\/source>/)[1].match(/\d+/g);
+        return found.length > 25 ? '<translation>빵' : full(found.map(number => `${number}번째 빵은 아직 따뜻해.`).join(' '));
+    });
+    assert.deepEqual(out.text.match(/\d+/g).map(Number), Array.from({ length: 40 }, (_, i) => i + 100));
+    assert.doesNotMatch(out.text, /\n/);
+});

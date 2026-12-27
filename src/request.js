@@ -26,8 +26,8 @@ function explain(error) {
     }
     const detail = messages.filter(text => text !== 'API request failed').join(' / ') || '연결에서 응답을 받지 못했어요.';
     const known = [
-        [/429|too many requests|rate limit|quota/i, '요청이 너무 잦거나 사용 한도를 넘었어요.'],
-        [/401|unauthorized|invalid api key/i, 'API 키가 맞지 않아요. 커넥션 프로필을 확인해 주세요.'],
+        [/\b429\b|too many requests|rate limit|quota/i, '요청이 너무 잦거나 사용 한도를 넘었어요.'],
+        [/\b401\b|unauthorized|invalid api key/i, 'API 키가 맞지 않아요. 커넥션 프로필을 확인해 주세요.'],
         [/failed to fetch|econnrefused|enotfound/i, '모델 서버에 연결하지 못했어요.'],
     ].find(([pattern]) => pattern.test(detail))?.[1];
     return Object.assign(new Error(known ? `${known} (${detail.slice(0, 300)})` : detail.slice(0, 300)), { request: true });

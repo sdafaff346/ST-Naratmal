@@ -98,6 +98,7 @@ function listen() {
     eventSource.on(eventTypes.CHARACTER_MESSAGE_RENDERED, id => {
         // A continued or regenerated reply may still carry the translation of its earlier text.
         if (!recordOf(ctx().chat[id])) refresh(Number(id), false);
+        followSheet(ctx().chat[id]);
         markAll();
         if (!fresh.delete(Number(id)) || !auto()) return;
         const message = ctx().chat[id];
@@ -115,6 +116,8 @@ function listen() {
     eventSource.on(eventTypes.MESSAGE_SWIPED, id => {
         const message = ctx().chat[id];
         if (!message) return;
+        // The open sheet belongs to the answer that was swiped away.
+        followSheet(message);
         if (recordOf(message)) refresh(id, false);
         else if (auto() && !isUnwanted(message) && !message.is_user && message.swipes?.[message.swipe_id] && message.swipes[message.swipe_id] === message.mes) translateMessage(message);
         markAll();

@@ -10,12 +10,15 @@ import { cleanMarkers, markerNumbers, parseFootnotes, shiftMarkers } from './foo
 const CHUNK = 7000;
 const lettersIn = text => /\p{L}/u.test(withoutSeals(text));
 
-/** Splits very long text at blank lines (or line breaks) so a reply is not cut off. */
+/** Sentences with the spaces after them. */
+const sentences = text => text.match(/[\s\S]*?(?:[.!?…]["'”’*)\]]*\s+|[。！？]["'”’」』*）]*\s*)|[\s\S]+$/g) ?? [text];
+
+/** Splits very long text at blank lines (or line breaks) so a reply is not cut off. A single long paragraph is cut between sentences. */
 export function splitText(text, limit = CHUNK) {
     if (text.length <= limit) return [text];
     const parts = [];
     let current = '';
-    for (const piece of text.split(/(\n\s*\n|\n)/)) {
+    for (const piece of text.split(/(\n\s*\n|\n)/).flatMap(item => item.length > limit ? sentences(item) : [item])) {
         if (current && current.length + piece.length > limit) {
             parts.push(current);
             current = '';
@@ -49,7 +52,7 @@ export function parseReply(reply) {
         return end < 0 ? { text: body.replace(/<\/?[a-z]*$/i, '').trim(), notes, footnotes: [], scene, cut: true } : { text: body.slice(0, end).trim(), notes, footnotes, scene, cut: false };
     }
     if (['scene', 'notes'].some(tag => new RegExp(`<${tag}>`, 'i').test(clean) && !new RegExp(`</${tag}>`, 'i').test(clean))) return { text: '', notes, footnotes: [], scene, cut: true };
-    return { text: clean.replace(/<(scene|notes|footnotes)>[\s\S]*?(?:<\/\1>|$)/gi, '').replace(/<\/translation>/i, '').trim(), notes, footnotes, scene, cut: false };
+    return { text: clean.replace(/<(scene|notes|footnotes)>[\s\S]*?(?:<\/\1>|$)/gi, '').replace(/<\/translation>/i, '').trim(), notes, footnotes, scene, cut: false, bare: true };
 }
 
 const countLines = value => value.split('\n').filter(line => line.trim()).length;
@@ -69,6 +72,12 @@ export function loops(text, source) {
     };
     return most(text) >= most(source) + 3;
 }
+
+const SORRY = /죄송|미안|유감|sorry|apologi[sz]e|can['’]?t|cannot|unable|申し訳|抱歉|对不起|對不起/i;
+const REFUSAL = /(?:번역|도움|도와|처리|제공|응답|답변|요청)[^.\n]{0,24}(?:수 없|수가 없|어렵|불가)|(?:can['’]?t|cannot|unable to|won['’]?t) (?:assist|help|translate|comply|provide|fulfill|continue)|(?:翻訳|お手伝い|お応え)[^。\n]{0,20}(?:できません|できかねます)|(?:无法|無法|不能)[^。\n]{0,12}(?:翻译|翻譯|协助|協助|提供)/i;
+
+/** An apology instead of a translation: no tags around it, it opens with being sorry, and nobody in the source is. */
+export const refused = ({ text, bare }, source) => Boolean(bare) && text.length < 600 && SORRY.test(text.slice(0, 40)) && REFUSAL.test(text) && !SORRY.test(source);
 
 /** Whole lines of the source that came back as they were. Short ones may be names or quotes that belong there. */
 export function untouchedLines(text, source, target) {
@@ -183,7 +192,7 @@ export async function translate(job, request, onStep = () => {}) {
                 failure = { why: 'the reply was empty or malformed' };
                 continue;
             }
-            failure = problem(reply.text, source, pieces, rules);
+            failure = refused(reply, source) ? { why: 'the reply was not a translation', hard: true, message: '모델이 번역을 거절했어요.' } : problem(reply.text, source, pieces, rules);
             if (!failure) { best = reply; break; }
             if (!failure.hard && (!best || slips(reply.text) <= slips(best.text))) best = reply;
         }

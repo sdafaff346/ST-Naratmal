@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { matchWords, mergeWords, missedWords, newWord, parseWords, spellings } from '../src/words.js';
 import { translate } from '../src/engine.js';
+import { staleReasons } from '../src/stale.js';
 
 const oven = newWord({ source: 'Night Oven, the Oven', target: '밤의 화덕', kind: 'place', note: '밤에만 여는 빵집' });
 const guild = newWord({ source: 'Flour Guild', target: '밀가루 조합' });
@@ -78,4 +79,11 @@ test('a forbidden word inside a fixed translation does not cause a second reques
     });
     assert.equal(calls, 1);
     assert.deepEqual(result.leftover, []);
+});
+
+test('a word that is only in a tag does not make a translation old', () => {
+    const words = [newWord({ source: 'Oven', target: '화덕' })];
+    const look = source => staleReasons({ text: '안녕' }, { source, words, cards: [], speaker: 'Mabel', user: 'Baker' });
+    assert.deepEqual(look('<div class="oven">Hello</div>'), []);
+    assert.deepEqual(look('Hello from the oven'), ['Oven → 화덕']);
 });

@@ -4,7 +4,7 @@ import { basis, staleReasons } from './stale.js';
 import { mix } from './pairs.js';
 import { request } from './request.js';
 import { translate } from './engine.js';
-import { renderFootnotes, stripMarkers } from './footnotes.js';
+import { cleanMarkers, renderFootnotes, stripMarkers } from './footnotes.js';
 import { pickCards } from './cards.js';
 import { addFixes, corrections, mergeLevels, rewrittenLines } from './memory.js';
 import { parseBanned } from './banned.js';
@@ -327,8 +327,8 @@ export async function saveEdit(message, text) {
     if (!record) return;
     const lines = settings().learn ? rewrittenLines(stripMarkers(record.text), stripMarkers(text)) : [];
     record.past = pastOf(record, text);
-    record.text = text;
-    record.manual = true;
+    // A marker the user deleted takes its note along.
+    Object.assign(record, cleanMarkers(text, (record.footnotes ?? []).map((note, index) => ({ number: index + 1, text: note }))), { manual: true });
     if (lines.length) {
         // Kept with the character, so every chat with them learns it.
         const [speaker, ...others] = speakersOf(message);
@@ -368,13 +368,14 @@ export async function combine(message, other, picks) {
 export function outdated() {
     const found = new Map();
     const books = new Map();
+    const skipTags = settings().skipTags.split(',');
     for (const message of ctx().chat) {
         const record = recordOf(message);
         if (record?.direction !== 'in' || record.manual) continue;
         const who = `${message.original_avatar ?? ''}|${message.name}|${message.is_user}`;
         if (!books.has(who)) books.set(who, resolveScopes(message));
         const { words, cards } = books.get(who);
-        const reasons = staleReasons(record, { source: message.mes, words, cards, speaker: message.name, user: ctx().name1 });
+        const reasons = staleReasons(record, { source: message.mes, words, cards, speaker: message.name, user: ctx().name1, skipTags });
         if (reasons.length) found.set(message, reasons);
     }
     return found;
@@ -489,6 +490,8 @@ async function runList(list, work, onProgress) {
     try {
         for (const message of list) {
             if (run.stopped || ctx().getCurrentChatId() !== chat) break;
+            // Deleted while the ones before it were being translated.
+            if (!ctx().chat.includes(message)) continue;
             run.message = message;
             onProgress(total);
             const result = await work(message);

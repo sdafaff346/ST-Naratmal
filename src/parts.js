@@ -6,9 +6,9 @@ import { mascot } from './mascot.js';
 import { profiles } from './request.js';
 
 export const STYLE = {
-    close: ['원문에 가깝게', '비유와 문장 모양을 되도록 살려요. 농담은 그래도 웃겨야 해요.'],
+    close: ['원문 가깝게', '비유와 문장 모양을 되도록 살려요. 농담은 그래도 웃겨야 해요.'],
     natural: ['자연스럽게', '매끄러운 한국어로 옮기되 인물의 배경은 지켜요. 웃음과 감정의 세기는 원문만큼이에요.'],
-    vivid: ['재밌고 생생하게', '웃기거나 으스대거나 화내는 대목을 더 과감하게 옮겨요. 조용한 장면은 그대로 둬요.'],
+    vivid: ['생생하게', '웃기거나 으스대거나 화내는 대목을 더 과감하게 옮겨요. 조용한 장면은 그대로 둬요.'],
 };
 export const styleNames = Object.fromEntries(Object.entries(STYLE).map(([key, [label]]) => [key, label]));
 export const ERASE = { okButton: '지우기', cancelButton: '취소' };
