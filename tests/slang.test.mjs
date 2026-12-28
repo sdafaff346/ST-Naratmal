@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matchWords, missedWords, newWord, parseLines, describeWord } from '../src/words.js';
+import { matchWords, missedWords, newWord, parseLines, describeWord, placeOf } from '../src/words.js';
 import { matchHints } from '../src/lexicon.js';
 import { finerLanguage } from '../src/language.js';
 import { parseMeaning, scan } from '../src/analysis.js';
@@ -115,4 +115,35 @@ test('only the newest ones are translated when a number is given', async () => {
     host(chat, () => '<translation>빵이 따뜻하다.</translation>');
     await translateAll('char', () => {}, 2);
     assert.deepEqual(chat.map(message => Boolean(message.extra.naratmal)), [false, false, false, false, true, true]);
+});
+
+test('slang is not found inside words that only look like its forms', () => {
+    for (const [text, word] of [['He wears long capes.', 'cap'], ['a caped man', 'cap'], ['I hoped so', 'hop'], ['Robin came', 'rob'], ['highly rated', 'rat']]) assert.ok(!finds(text, slang(word, 'x')), text);
+    assert.ok(!finds('He wears capes.', newWord({ source: 'Cap', target: '모자' })));
+    for (const [text, word] of [['two foxes', 'Fox'], ['the Heroes', 'Hero']]) assert.ok(finds(text, newWord({ source: word, target: 'x' })), text);
+});
+
+test('the verb of an expression bends, and so do Korean stems', () => {
+    for (const text of ["talkin' trash again", 'She talked trash.']) assert.ok(finds(text, slang('talk trash', '깐족대다')), text);
+    for (const [text, word] of [['진짜 빡친다', '빡치다'], ['빡쳤어', '빡치다'], ['오졌다', '오지다'], ['폭망했어', '폭망하다'], ['킹받아', '킹받다']]) assert.ok(matchWords(text, [slang('x', word)], true).length, text);
+    assert.ok(!matchWords('치킨 먹자', [slang('x', '빡치다')], true).length);
+});
+
+test('an example sentence is looked up by the whole word', () => {
+    assert.equal(placeOf('An escape plan. No cap.', 'cap'), 19);
+    assert.equal(placeOf('An escape plan.', 'cap'), -1);
+});
+
+test('an offer without a wording is left out', () => {
+    const found = parseMeaning('{"meaning":"m","kind":"Slang","options":[{"feel":"x"},null,{"target":"찢었다"}]}');
+    assert.deepEqual(found.options, [{ target: '찢었다', feel: '' }]);
+    assert.equal(found.kind, 'slang');
+});
+
+test('code inside a paragraph that is redone keeps its blank lines', async () => {
+    const mes = 'One loaf.\n\n```\na\n\nb\n```\nTwo loaves.\n\nThree.';
+    const message = { mes, name: 'Mabel', is_user: false, extra: { naratmal: { text: '하나.\n\n```\na\n\nb\n```\n둘.\n\n셋.', hash: hash(mes), direction: 'in', footnotes: [], notes: [], view: 'translated' } } };
+    host([message], () => '<translation>⟦0⟧\n빵이\n\n두 덩이야.</translation>');
+    assert.equal(await retakePart(message, 1, ''), 'done');
+    assert.equal(recordOf(message).text, '하나.\n\n```\na\n\nb\n```\n빵이\n두 덩이야.\n\n셋.');
 });

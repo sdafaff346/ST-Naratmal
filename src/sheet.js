@@ -2,9 +2,9 @@
 
 import { ctx, settings, speakersOf } from './store.js';
 import { another, bare, combine, forgetLevels, isBusy, outdated, recordOf, retakePart, saveEdit, translateMessage } from './messages.js';
-import { align, join } from './pairs.js';
+import { align, join, outsideFences } from './pairs.js';
 import { newWord } from './words.js';
-import { stripMarkers } from './footnotes.js';
+import { markerNumbers, renumber, stripMarkers } from './footnotes.js';
 import { paint } from './theme.js';
 import { addWord, bookField, desk, wordForm } from './notebook.js';
 import { button, dialog, escape, field, mainButton, modelChoices, oneLine, options, pony, styleNames } from './parts.js';
@@ -26,7 +26,7 @@ ${record.past?.length ? `<section><h4>이전 번역</h4><ul class="nrt-past">${r
 
 /** Wishes that come up all the time. */
 const WISHES = ['반말로', '공손하게', '농담 살려서', '담백하게'];
-const wishBox = (wish = '', after = '') => `<div class="nrt-wish-line">${field('바라는 점', `<input class="text_pole" data-wish value="${escape(wish)}" placeholder="예: 더 다정하게">`)}${after}</div>
+const wishBox = (wish = '', after = '') => `<div class="nrt-wish-line">${field('바라는 점', `<input class="text_pole" data-wish data-swipe-ignore="true" value="${escape(wish)}" placeholder="예: 더 다정하게">`)}${after}</div>
 <div class="nrt-chips">${WISHES.map(text => `<button type="button" data-act="chip">${text}</button>`).join('')}</div>`;
 const wishOf = ({ element }) => element.querySelector('[data-wish]')?.value.trim() ?? '';
 
@@ -72,14 +72,15 @@ function draw(state) {
     const { element, message } = state;
     state.record = recordOf(message);
     const [source, now] = align(message.mes, state.record.text);
-    Object.assign(state, { source: { ...source, text: message.mes }, now });
+    Object.assign(state, { source: { ...source, text: message.mes }, now, text: state.record.text });
     element.innerHTML = `<div class="nrt-sheet-top"><b>${state.view === 'pairs' ? '문단 짝' : '나란히 고르기'}</b>${button('close', '접기')}</div>${VIEWS[state.view](state)}`;
     paint(element);
     for (const area of element.querySelectorAll('textarea')) grow(area);
 }
 
-const edited = ({ element, now }) => join({ parts: [...element.querySelectorAll('[data-part]')].map(area => area.value.replace(/\r\n?/g, '\n')), gaps: now.gaps }).replace(/\n{3,}/g, '\n\n').trim();
-const isDirty = state => state.view === 'pairs' && state.element.isConnected && edited(state) !== join(state.now).replace(/\n{3,}/g, '\n\n').trim();
+const tidy = text => outsideFences(text.replace(/\r\n?/g, '\n'), piece => piece.replace(/\n{3,}/g, '\n\n')).trim();
+const edited = ({ element, now }) => tidy(join({ parts: [...element.querySelectorAll('[data-part]')].map(area => area.value), gaps: now.gaps }));
+const isDirty = state => state.view === 'pairs' && state.element.isConnected && edited(state) !== tidy(join(state.now));
 
 function shut(message) {
     const state = open.get(message);
@@ -109,6 +110,7 @@ const ACTIONS = {
         const text = edited(state);
         if (!text) return void toastr.warning('빈 번역은 저장하지 않았어요.', '나랏말');
         await saveEdit(state.message, text);
+        if (state.element.isConnected && recordOf(state.message)) show(state, 'pairs');
         toastr.success(settings().learn ? '저장했어요. 다음 번역부터 이 말맛을 참고해요.' : '저장했어요.', '나랏말');
     },
     revise: async state => {
@@ -138,6 +140,8 @@ const ACTIONS = {
         const { message, element } = state;
         const index = Number(target.dataset.index);
         const label = target.querySelector('span');
+        const area = element.querySelector(`[data-part="${index}"]`);
+        area.readOnly = true;
         state.taking = target;
         target.closest('li').classList.add('nrt-taking');
         label.textContent = '옮기는 중이에요. 취소';
@@ -152,6 +156,7 @@ const ACTIONS = {
             if (state.waiting === mine) state.waiting = null;
             target.closest('li')?.classList.remove('nrt-taking');
             label.textContent = '이 문단만 다시';
+            area.readOnly = false;
         }
     },
     levels: async (_, target) => {
@@ -247,13 +252,25 @@ export function followSheet(message) {
     const state = open.get(message);
     if (!state) return;
     if (!state.element.isConnected || !recordOf(message)) return shut(message);
-    if (state.view === 'pairs' && state.record === recordOf(message) && isDirty(state)) {
-        // Only the shown side was switched; what is being typed stays.
-        if (join(state.now) === join(align(message.mes, state.record.text)[1])) return;
-    }
+    const same = state.record === recordOf(message);
+    // Only the shown side was switched; what is being typed, chosen or waited for stays.
+    if (same && state.text === state.record.text) return;
+    // One paragraph was done again: what was typed into the others meanwhile stays.
+    const old = state.now.parts;
+    const typed = same && state.view === 'pairs' ? [...state.element.querySelectorAll('[data-part]')].map(area => area.value).map((value, index) => value === old[index].replace(/\r\n?/g, '\n') ? null : value) : [];
     state.waiting?.abort();
     state.waiting = null;
     show(state, 'pairs');
+    if (typed.length !== state.now.parts.length) return;
+    for (const [index, value] of typed.entries()) {
+        if (value === null) continue;
+        const area = state.element.querySelector(`[data-part="${index}"]`);
+        // Notes are numbered through the whole text, so the same marker may have a new number now.
+        const numbers = markerNumbers(state.now.parts[index]);
+        area.value = renumber(value, new Map(markerNumbers(old[index]).map((number, at) => [number, numbers[at] ?? number])));
+        grow(area);
+    }
+    state.element.querySelector('.nrt-keep').hidden = !isDirty(state);
 }
 
 export function foldAll() {
@@ -302,10 +319,11 @@ export async function pickWord(message) {
     const element = dialog(`<h3>사전에 넣기</h3><p class="nrt-hint">원문 낱말과 그 번역을 하나씩 눌러 주세요. 두 낱말이면 바로 옆 낱말도 이어서 눌러요. 뜻을 모르면 AI에게 물어볼 수 있어요.</p>
 <ol class="nrt-tokens">${source.parts.map((part, index) => `<li><p>${tapRow(part, 'source', index)}</p><p>${tapRow(now.parts[index], 'target', index)}</p></li>`).join('')}</ol>${wordForm(start)}${bookField(ctx().getCurrentChatId() ? 'character' : 'common')}`);
     tappable(element.querySelector('.nrt-tokens'), (side, text) => { element.querySelector(`[data-field="${side}"]`).value = text; });
-    const entry = await addWord(element, start, message.mes);
-    if (!entry) return;
+    const added = await addWord(element, start, message.mes);
+    if (!added) return;
+    const { entry, old } = added;
     const wrong = [...outdated().entries()].filter(([, reasons]) => reasons.some(reason => reason.endsWith(` → ${entry.target.split(',')[0].trim()}`))).map(([item]) => item);
-    toastr.success('사전에 넣었어요.', '나랏말');
+    toastr.success(old ? `사전에 있던 ‘${old.source} → ${old.target}’ 대신 넣었어요.` : '사전에 넣었어요.', '나랏말', { escapeHtml: true });
     if (wrong.length) await askAgain(wrong, `‘${entry.target}’로 옮기지 않은 번역이 ${wrong.length}개 있어요.`);
 }
 

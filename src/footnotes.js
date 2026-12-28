@@ -33,6 +33,9 @@ export function shiftMarkers(text, amount) {
     return amount ? text.replace(MARKER, (_, number) => `⟦n${Number(number) + amount}⟧`) : text;
 }
 
+/** Gives the markers of a text new numbers. @param {Map<number, number>} numbers */
+export const renumber = (text, numbers) => text.replace(MARKER, (_, number) => `⟦n${numbers.get(Number(number)) ?? number}⟧`);
+
 export function stripMarkers(text) {
     return text.replace(MARKER, '');
 }

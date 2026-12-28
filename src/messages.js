@@ -1,7 +1,7 @@
 import { KEY, characterScope, chatScope, ctx, languages, resolveScopes, saveChatScope, saveSettings, settings, speakersOf } from './store.js';
 import { hash } from './hash.js';
 import { basis, staleReasons } from './stale.js';
-import { align, join, mix } from './pairs.js';
+import { align, join, mix, outsideFences } from './pairs.js';
 import { request, spareProfile } from './request.js';
 import { translate } from './engine.js';
 import { cleanMarkers, renderFootnotes, shiftMarkers, stripMarkers } from './footnotes.js';
@@ -426,7 +426,7 @@ export async function retakePart(message, index, wish, signal) {
     const first = record.footnotes ?? [];
     const parts = [...now.parts];
     // One paragraph has to stay one, or it would lose its place beside the original.
-    const flat = now.gaps.some(gap => !/\n\s*\n/.test(gap)) ? result.text.replace(/\s*\n\s*/g, ' ') : result.text.replace(/\n\s*\n/g, '\n');
+    const flat = now.gaps.some(gap => !/\n\s*\n/.test(gap)) ? outsideFences(result.text, text => text.replace(/\s*\n\s*/g, ' ')) : outsideFences(result.text, text => text.replace(/\n\s*\n/g, '\n'));
     parts[index] = shiftMarkers(now.gaps.length ? flat : result.text, first.length);
     const made = cleanMarkers(join({ parts, gaps: now.gaps }), [...first, ...result.footnotes].map((text, at) => ({ number: at + 1, text })));
     const past = pastOf(record, made.text);

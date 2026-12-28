@@ -2,7 +2,7 @@
 
 import { characterScope, chatCharacters, chatScope, commonScope, ctx, languages, saveChatScope, saveSettings } from './store.js';
 import { CARD_FIELDS, cardNames, fillNames, newCard, sameCard, useCharMacro, withNames } from './cards.js';
-import { newWord, parseLines, sameWord, spellings } from './words.js';
+import { newWord, parseLines, placeOf, sameWord, spellings } from './words.js';
 import { analyseUser, lookUp, scan, scanMaterial, writeInstruction } from './analysis.js';
 import { LANGUAGES, languageLabel } from './language.js';
 import { roughTokens } from './request.js';
@@ -79,9 +79,8 @@ export function wordForm(word) {
 
 /** The sentences around a word: in this text, else in the newest message that has it. */
 function exampleOf(word, first = '') {
-    const low = word.toLowerCase();
     for (const text of [first, ...[...ctx().chat ?? []].reverse().filter(item => !item.is_system).map(item => item.mes ?? '')]) {
-        const at = text.toLowerCase().indexOf(low);
+        const at = placeOf(text, word);
         if (at >= 0) return bare(text.slice(Math.max(0, at - 300), at + word.length + 300)).trim();
     }
     return '';
@@ -120,7 +119,7 @@ function addMeaning(element, first) {
         if (!offer) return;
         offer.setAttribute('aria-pressed', String(offer.getAttribute('aria-pressed') !== 'true'));
         input('target').value = [...box.querySelectorAll('[aria-pressed="true"]')].map(item => found.options[item.dataset.offer].target).join(', ');
-        input('kind').value = found.kind;
+        if (found.kind) input('kind').value = found.kind;
         // Another word may have been picked since; its other forms do not belong there.
         const now = spellings(input('source').value);
         if (now[0] === found.word) input('source').value = [...now, ...found.forms.filter(form => !now.some(old => old.toLowerCase() === form.toLowerCase()))].join(', ');
@@ -148,11 +147,12 @@ export const LISTS = {
     },
 };
 
-/** Puts an entry in a notebook; one for the same word or person makes room. */
+/** Puts an entry in a notebook; one for the same word or person makes room and is returned. */
 function place(kind, items, entry) {
     const at = items.findIndex(old => LISTS[kind].same(old, entry));
-    if (at >= 0) items[at] = entry;
-    else items.push(entry);
+    if (at < 0) return void items.push(entry);
+    const [old] = items.splice(at, 1, entry);
+    return old;
 }
 
 export async function editItem(kind, book, id) {
@@ -334,7 +334,7 @@ ${bookField(book)}
             save: () => { Object.assign(own.bot, { origin: found.origin, type: found.type, work: found.work }); saveSettings(); },
         } : null;
         if (groups.length || bot) await reviewDraft(groups, save, found.failed ? `중간에 멈춰서 앞부분에서 찾은 것만 보여요. ${found.failed}` : '', bot);
-        else toastr.info('새로 찾은 낱말이나 말씨가 없어요.', '나랏말');
+        else toastr.info('새로 찾은 것이 없어요.', '나랏말');
     });
 }
 
@@ -413,7 +413,7 @@ ${field('답변 번역 지시문', `<textarea class="text_pole" rows="16" data-d
     } } : {});
 }
 
-/** @param {object} values from the text the user selected */
+/** @returns {Promise<{entry: object, old?: object}|null>} old: the entry that made room */
 export async function addWord(element, start, example) {
     const missing = () => LISTS.word.missing(readForm(element));
     const stop = addMeaning(element, example);
@@ -422,8 +422,8 @@ export async function addWord(element, start, example) {
     if (!ok) return null;
     const book = element.querySelector('[data-book]').value;
     const entry = newWord({ ...start, ...readForm(element) });
-    place('word', openBook(book, true).words, entry);
+    const old = place('word', openBook(book, true).words, entry);
     await saveBook(book);
     desk.redraw();
-    return entry;
+    return { entry, old };
 }

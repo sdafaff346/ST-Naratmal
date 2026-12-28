@@ -83,7 +83,7 @@ export function parseInstruction(reply) {
 export function parseMeaning(reply) {
     const data = parseJson(reply);
     const list = value => Array.isArray(value) ? value : [];
-    const options = list(data.options).map(item => ({ target: text(item?.target ?? item), feel: text(item?.feel) })).filter(item => item.target).slice(0, 4);
+    const options = list(data.options).map(item => ({ target: text(typeof item === 'string' ? item : item?.target), feel: text(item?.feel) })).filter(item => item.target).slice(0, 4);
     if (!options.length) throw new Error('AI가 번역할 말을 찾지 못했어요. 다시 물어보거나 직접 적어 주세요.');
     return { meaning: text(data.meaning), tone: text(data.tone), kind: newWord({ kind: data.kind }).kind, options, forms: list(data.forms).map(text).filter(Boolean).slice(0, 5) };
 }

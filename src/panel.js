@@ -236,7 +236,7 @@ function morePage() {
 ${check('notes', '속뜻 풀고 여러 번 써 보기', '농담과 슬랭의 뜻을 먼저 풀고, 어려운 문장은 두 가지로 써 본 뒤 나은 쪽으로 옮겨요. 끄면 답이 짧아져요.')}
 ${check('scene', '말높이 이어 가기', '누가 누구에게 존댓말이나 반말을 쓰는지 기억해요.')}
 ${check('learn', '내가 고친 번역에서 배우기', '고친 문장을 캐릭터 서책에 모아 다음 번역에 참고해요.')}`)}
-${group('다른 모델도 쓰기', `${field('예비 모델', choice('data-set="spare"', spares(), settings().spare), '번역 모델이 거절하거나 실패하면 이 모델로 한 번 더 옮겨요.')}${field('서책을 채울 모델', choice('data-set="helper"', scanners(), settings().helper), '서책의 ‘낱말과 말씨 채우기’와 ‘번역 지시문 쓰기’에 써요.')}`)}
+${group('다른 모델도 쓰기', `${field('예비 모델', choice('data-set="spare"', spares(), settings().spare), '번역 모델이 거절하거나 실패하면 이 모델로 한 번 더 옮겨요.')}${field('서책을 채울 모델', choice('data-set="helper"', scanners(), settings().helper), '서책의 ‘낱말과 말씨 채우기’, ‘번역 지시문 쓰기’와 낱말의 ‘AI에게 뜻 물어보기’에 써요.')}`)}
 ${inChat() ? group('새 채팅의 기본 언어', `${languageRow('data-set="target"', '내가 읽을 언어', settings().target)}${languageRow('data-set="model"', 'AI가 읽을 언어', settings().model)}`) : ''}
 ${group('모델에 보내는 양', `${field('함께 읽을 앞 대화 수', number('contextCount'), '많을수록 문맥을 잘 알지만 비용이 늘어요.')}
 ${field('응답 길이 (토큰)', number('maxTokens'), '답이 자꾸 끊기면 늘려요. 모델이 생각하는 길이도 여기서 빠져요.')}

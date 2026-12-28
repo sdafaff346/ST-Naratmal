@@ -5,6 +5,9 @@ import { cleanMarkers, shiftMarkers } from './footnotes.js';
 const FENCE = /(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$))/g;
 const GAPS = [/(\n[^\S\n]*\n\s*)/, /(\n\s*)/];
 
+/** Changes a text everywhere but inside code fences. */
+export const outsideFences = (text, change) => text.split(FENCE).map((piece, index) => index % 2 ? piece : change(piece)).join('');
+
 /** Pieces and the gaps between them. A code fence stays in one piece. */
 export function cut(text, gap = GAPS[0]) {
     const fences = [];
