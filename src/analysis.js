@@ -1,6 +1,6 @@
 import { ctx } from './store.js';
-import { buildOwnVoice, buildScan } from './prompt.js';
-import { cardNames, parseAnalysis, sameCard } from './cards.js';
+import { buildInstruction, buildOwnVoice, buildScan } from './prompt.js';
+import { cardNames, describeCard, parseAnalysis, sameCard } from './cards.js';
 import { parseWords, sameWord } from './words.js';
 import { helperProfile, request } from './request.js';
 
@@ -71,6 +71,24 @@ export async function analyseUser(turns, target, signal) {
     return card ? [{ ...card, name: '{{user}}', aliases: '', main: false, check: false }] : [];
 }
 
+/** The instruction out of a reply. Throws when it was cut off or is something else, so that it is asked for once more. */
+export function parseInstruction(reply) {
+    const clean = String(reply ?? '').replace(/<(think|thinking|thought|reasoning)\b[\s\S]*?<\/\1\s*>/gi, '');
+    const found = [...clean.matchAll(/<instruction>([\s\S]*?)<\/instruction>/gi)].at(-1)?.[1].replace(/^\s*```\w*\n|\n```\s*$/g, '').trim();
+    if (!found) throw new Error(/<instruction>/i.test(clean) ? '지시문이 쓰다가 끊겼어요. ‘세부’에서 응답 길이를 늘리거나 다시 시도해 주세요.' : '모델이 지시문을 쓰지 않았어요. 다시 하거나 ‘세부’에서 서책을 채울 모델을 바꿔 보세요.');
+    return found;
+}
+
+/** One request holds it all: a character sheet and as much of the latest chat as fits. */
+const GUIDE = { part: 60000, most: 1 };
+
+/** @param {object} job see buildInstruction, plus avatar, count, cards and words */
+export async function writeInstruction({ avatar, count, cards, words, ...job }, signal) {
+    const { parts } = await scanMaterial(avatar, count, GUIDE);
+    const known = [...cards.map(describeCard), words.map(word => `${word.source} = ${word.target}`).join('\n')].filter(Boolean).join('\n\n').slice(0, 8000);
+    return ask(buildInstruction({ ...job, material: parts[0], known, self: ctx().name1 || 'User' }), signal, parseInstruction);
+}
+
 export const SCAN = { part: 40000, message: 4000, most: 6 };
 
 /** Whole pieces of text put together into requests. When it is too much, the oldest chat goes first. */
@@ -94,12 +112,12 @@ export function pack(card, lines, { part, most } = SCAN) {
 }
 
 /** @param {number} count messages from the end of the chat, 0 for all */
-export async function scanMaterial(avatar, count) {
-    const { character, parts } = await about(avatar, 40000);
+export async function scanMaterial(avatar, count, size = SCAN) {
+    const { character, parts } = await about(avatar, size === SCAN ? 40000 : 12000);
     const chat = ctx().chat.filter(item => !item.is_system && item.mes?.trim());
     const lines = (count ? chat.slice(-count) : chat).map(item => `${item.name}: ${item.mes.slice(0, SCAN.message)}`);
     if (lines.length) lines[0] = `[chat]\n${lines[0]}`;
-    const packed = pack(parts.join('\n\n'), lines);
+    const packed = pack(parts.join('\n\n'), lines, size);
     return { ...packed, parts: packed.parts.map(text => fillNames(text, character.name)) };
 }
 

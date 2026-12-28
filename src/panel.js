@@ -9,7 +9,7 @@ import { HAT, mascot } from './mascot.js';
 import { ICONS, bringOut, outside } from './icons.js';
 import { bulkRunning, failed, outdated, ownTurns, recordOf, showAll, stopBulk, translateAgain, translateAll, translated, untranslated } from './messages.js';
 import { stripMarkers } from './footnotes.js';
-import { BOOKS, ORIGINS, OWN_NEEDED, SWEAR, TYPES, WORD_KINDS, canOpen, clearItems, currentCharacter, desk, draftOwn, editItem, openBook, removeItem, saveBook, scanAll } from './notebook.js';
+import { BOOKS, ORIGINS, OWN_NEEDED, SWEAR, TYPES, WORD_KINDS, canOpen, clearItems, currentCharacter, desk, draftInstruction, draftOwn, editItem, openBook, removeItem, saveBook, scanAll } from './notebook.js';
 import { STYLE, button, dialog, escape, field, mainButton, modelChoices, options, pickMessages, pony, popup } from './parts.js';
 import { openBackup, openRecords, openShare, saveShare, vaultActions, vaultPage } from './vault.js';
 
@@ -175,7 +175,7 @@ const fixesPart = fixes => `<p class="nrt-hint">번역을 직접 고치면 여�
 function botPart(bot) {
     return `<div class="nrt-pair">${field('창작 구분', `<select class="text_pole" data-bot="origin">${options(ORIGINS, bot.origin)}</select>`)}${field('봇 구성', `<select class="text_pole" data-bot="type">${options(TYPES, bot.type)}</select>`)}</div>
 ${bot.origin === 'fan' ? field('원작 이름', `<input class="text_pole" data-bot="work" value="${escape(bot.work)}" placeholder="작품 제목">`, '원작의 공식 이름 표기와 말투를 참고해요.') : ''}
-<p class="nrt-hint">비워 두면 ‘AI가 알아서 채우기’를 할 때 알아보고 물어봐요.</p>`;
+<p class="nrt-hint">비워 두면 ‘낱말과 말씨 채우기’를 할 때 알아보고 물어봐요.</p>`;
 }
 
 /** The three notebooks side by side; the open one is marked. */
@@ -183,7 +183,7 @@ function shelf() {
     const book = key => {
         const able = canOpen(key);
         const scope = able ? openBook(key) : null;
-        const counts = !able ? '채팅을 열면 써요' : scope.words.length + scope.cards.length ? `낱말 ${scope.words.length}, 말씨 ${scope.cards.length}` : '비어 있음';
+        const counts = !able ? '채팅을 열면 써요' : [scope.words.length && `낱말 ${scope.words.length}`, scope.cards.length && `말씨 ${scope.cards.length}`, scope.instruction.trim() && '지시문'].filter(Boolean).join(', ') || '비어 있음';
         return `<button type="button" class="nrt-book" data-page="${key}"${able ? '' : ' disabled'}${page === key ? ' aria-current="true"' : ''}><i class="nrt-spine nrt-of-${key}" aria-hidden="true"></i><b>${BOOKS[key]}</b><small>${counts}</small></button>`;
     };
     return `<div class="nrt-shelf">${['chat', 'character', 'common'].map(book).join('')}</div>`;
@@ -195,6 +195,14 @@ const BOOK_TELL = {
     common: () => '모든 캐릭터, 모든 채팅에서 써요.',
 };
 
+function textsPart(scope) {
+    return Object.entries(TEXTS).filter(([key]) => key !== 'dictionary' || scope.dictionary.trim()).map(([key, [label, sample, rows]]) => {
+        // A long instruction opens tall enough to be read.
+        const tall = Math.min(14, Math.max(rows, scope[key].split('\n').length));
+        return field(label, `<textarea class="text_pole" rows="${tall}" data-text="${key}" placeholder="${escape(sample)}">${escape(scope[key])}</textarea>`);
+    }).join('');
+}
+
 function bookPage() {
     const scope = openBook(page);
     const busy = desk.job ? 'disabled' : '';
@@ -202,12 +210,12 @@ function bookPage() {
     const scannable = page !== 'common' && currentCharacter();
     return `${staleNote()}<section class="nrt-group">${hint('이름이나 말투가 번역할 때마다 달라지지 않게 적어 두는 수첩이에요. 어디에서 쓸지에 따라 세 권이 있어요.')}${shelf()}
 <p class="nrt-tell">${BOOK_TELL[page]()}</p>${page === 'character' ? memberPicker() : ''}
-${scannable ? `<div class="nrt-row">${mainButton('ai-scan', 'AI가 알아서 채우기', busy)}</div>${hint('캐릭터 설명, 로어북, 대화를 읽고 낱말과 말씨를 제안해요. 고른 것만 적혀요.')}` : ''}
+${scannable ? `<div class="nrt-row">${mainButton('ai-scan', '낱말과 말씨 채우기', busy)}${mainButton('ai-guide', '번역 지시문 쓰기', busy)}</div>${hint('AI가 캐릭터 설명, 로어북, 대화를 읽고 대신 써 줘요. 보고 나서 저장할지 정해요.')}` : ''}
 <div class="nrt-job" role="status"${desk.job ? '' : ' hidden'}>${pony('run')}<span>${desk.job?.note ?? '자료를 읽는 중이에요'}</span>${button('ai-stop', '취소')}</div></section>
 ${fold('words', '낱말', scope.words.length, '지명, 조직, 기술을 늘 같은 말로 옮겨요. 메시지의 책 아이콘으로도 넣어요.', wordsPart(scope.words, busy))}
 ${fold('cards', '말씨', scope.cards.length, '인물마다 존댓말, 말끝, 사투리, 욕 강도를 정해요.', cardsPart(scope.cards, busy))}
 ${page !== 'common' && scope.fixes.length ? fold('fixes', '고친 문장', scope.fixes.length, '내가 고친 번역을 다음 번역이 따라 해요.', fixesPart(scope.fixes)) : ''}
-${fold('texts', '지시문과 금지어', written, '번역할 때 지킬 것과 쓰지 말 말을 적어요.', Object.entries(TEXTS).filter(([key]) => key !== 'dictionary' || scope.dictionary.trim()).map(([key, [label, sample, rows]]) => field(label, `<textarea class="text_pole" rows="${rows}" data-text="${key}" placeholder="${escape(sample)}">${escape(scope[key])}</textarea>`)).join(''))}
+${fold('texts', '지시문과 금지어', written, '번역할 때 지킬 것과 쓰지 말 말을 적어요.', textsPart(scope))}
 ${page === 'character' ? fold('bot', '봇 종류', '', '원작이 있는 봇이면 공식 이름과 말투를 참고해요.', botPart(scope.bot)) : ''}
 ${fold('share', '파일로 나누기', '', '이 서책을 다른 사람과 주고받아요.', `${hint('낱말, 말씨, 지시문이 들어가요. 내 말씨와 고친 문장은 넣지 않아요.')}
 <div class="nrt-row">${button('book-save', '서책 파일 받기')}${button('book-open', '서책 불러오기')}<input type="file" accept=".json,application/json" data-share hidden></div>`)}`;
@@ -219,10 +227,10 @@ const number = key => `<input class="text_pole" type="number" data-set="${key}" 
 
 function morePage() {
     return `${group('번역을 더 좋게', `${check('review', '한 번 더 다듬기', '밋밋해진 농담과 말투를 고쳐요. 시간과 비용이 약 두 배예요.')}
-${check('notes', '속뜻 먼저 풀이하기', '농담과 슬랭이 왜 통하는지 먼저 생각하고 옮겨요.')}
+${check('notes', '속뜻 풀고 여러 번 써 보기', '농담과 슬랭의 뜻을 먼저 풀고, 어려운 문장은 두 가지로 써 본 뒤 나은 쪽으로 옮겨요. 끄면 답이 짧아져요.')}
 ${check('scene', '말높이 이어 가기', '누가 누구에게 존댓말이나 반말을 쓰는지 기억해요.')}
 ${check('learn', '내가 고친 번역에서 배우기', '고친 문장을 캐릭터 서책에 모아 다음 번역에 참고해요.')}`)}
-${group('다른 모델도 쓰기', `${field('예비 모델', choice('data-set="spare"', spares(), settings().spare), '번역 모델이 거절하거나 실패하면 이 모델로 한 번 더 옮겨요.')}${field('서책을 채울 모델', choice('data-set="helper"', scanners(), settings().helper), '서책의 ‘AI가 알아서 채우기’에 써요.')}`)}
+${group('다른 모델도 쓰기', `${field('예비 모델', choice('data-set="spare"', spares(), settings().spare), '번역 모델이 거절하거나 실패하면 이 모델로 한 번 더 옮겨요.')}${field('서책을 채울 모델', choice('data-set="helper"', scanners(), settings().helper), '서책의 ‘낱말과 말씨 채우기’와 ‘번역 지시문 쓰기’에 써요.')}`)}
 ${inChat() ? group('새 채팅의 기본 언어', `${languageRow('data-set="target"', '내가 읽을 언어', settings().target)}${languageRow('data-set="model"', 'AI가 읽을 언어', settings().model)}`) : ''}
 ${group('모델에 보내는 양', `${field('함께 읽을 앞 대화 수', number('contextCount'), '많을수록 문맥을 잘 알지만 비용이 늘어요.')}
 ${field('응답 길이 (토큰)', number('maxTokens'), '답이 자꾸 끊기면 늘려요. 모델이 생각하는 길이도 여기서 빠져요.')}
@@ -455,6 +463,7 @@ const actions = {
     'guide-off': () => showGuide(false),
     redo: () => askAgain(),
     'ai-scan': () => scanAll(page),
+    'ai-guide': () => draftInstruction(page),
     'ai-me': () => draftOwn(page),
     'ai-stop': () => desk.job?.abort(),
     new: ({ kind }) => editItem(kind, page),
@@ -495,6 +504,7 @@ export function createPanel() {
     root.innerHTML = '<div class="inline-drawer"><div class="inline-drawer-toggle inline-drawer-header"><b class="nrt-name"><span class="nrt-face-small"></span>나랏말</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content nrt-content"></div></div>';
     holder.append(root);
     desk.redraw = redraw;
+    desk.unfold = key => { folds[key] = true; };
     desk.progress = note => {
         const label = root.querySelector('.nrt-job span');
         if (label) label.textContent = note;

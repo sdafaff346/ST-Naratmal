@@ -44,6 +44,8 @@
 .nrt-group > .nrt-field:last-child { margin-bottom: 0; }
 
 .nrt-field { display: block; margin: 0 0 16px; min-width: 0; text-align: left; }
+.nrt-dialog .nrt-hint + :is(.nrt-field, .nrt-styles) { margin-top: 14px; }
+.nrt-dialog .nrt-styles + .nrt-field { margin-top: 16px; }
 .nrt-field > span { display: block; margin-bottom: 6px; font-weight: 600; }
 .nrt .text_pole { width: 100%; margin: 0; min-height: 42px; padding: 8px 12px; }
 .nrt textarea.text_pole { resize: vertical; line-height: 1.5; }

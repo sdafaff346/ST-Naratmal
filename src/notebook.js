@@ -3,7 +3,9 @@
 import { characterScope, chatCharacters, chatScope, commonScope, ctx, languages, saveChatScope, saveSettings } from './store.js';
 import { CARD_FIELDS, cardNames, newCard, sameCard, useCharMacro, withNames } from './cards.js';
 import { newWord, sameWord } from './words.js';
-import { analyseUser, scan, scanMaterial } from './analysis.js';
+import { analyseUser, scan, scanMaterial, writeInstruction } from './analysis.js';
+import { LANGUAGES, languageLabel } from './language.js';
+import { roughTokens } from './request.js';
 import { ownTurns } from './messages.js';
 import { ERASE, checked, dialog, escape, field, options, popup, readForm } from './parts.js';
 
@@ -29,7 +31,7 @@ const FIELD_UI = {
 };
 
 /** Set by the panel: what to draw again when a notebook changes. */
-export const desk = { redraw: () => {}, progress: () => {}, job: null, member: '' };
+export const desk = { redraw: () => {}, progress: () => {}, unfold: () => {}, job: null, member: '' };
 
 export function currentCharacter() {
     const members = chatCharacters();
@@ -206,7 +208,7 @@ export async function scanAll(book) {
     const character = currentCharacter();
     if (!character || desk.job) return;
     const chat = ctx().getCurrentChatId();
-    const element = dialog(`<h3>AI가 알아서 채우기</h3>
+    const element = dialog(`<h3>낱말과 말씨 채우기</h3>
 <p class="nrt-hint">${escape(character.name)}의 설명, 로어북, 대화를 읽고 이 이야기만의 낱말과 인물의 말씨를 찾아요. 이미 적은 것은 빼고 새것만 찾아요.</p>
 <label class="nrt-tick"><input type="checkbox" data-want="words" checked><span>낱말</span></label>
 <label class="nrt-tick"><input type="checkbox" data-want="cards" checked><span>말씨</span></label>
@@ -255,6 +257,76 @@ ${bookField(book)}
         if (groups.length || bot) await reviewDraft(groups, save, found.failed ? `중간에 멈춰서 앞부분에서 찾은 것만 보여요. ${found.failed}` : '', bot);
         else toastr.info('새로 찾은 낱말이나 말씨가 없어요.', '나랏말');
     });
+}
+
+/** Lets the AI write the translation instruction of this character or this chat. Nothing is stored before the user has read it. */
+export async function draftInstruction(book) {
+    const character = currentCharacter();
+    if (!character || desk.job || book === 'common') return;
+    const chat = ctx().getCurrentChatId();
+    const { target } = languages();
+    const setup = dialog(`<h3>AI로 번역 지시문 쓰기</h3>
+<p class="nrt-hint">${escape(character.name)}의 설명, 로어북, 대화를 읽고, ${book === 'chat' ? '이 채팅에서만 달라진 관계와 부르는 말, 상황을' : '말투, 상황에 따라 달라지는 말투, 부르는 말, 서술 느낌을'} 번역 지시문으로 정리해요.</p>
+${field('원문 언어', `<select class="text_pole" data-from>${options({ '': '알아서 찾기', ...LANGUAGES }, '')}</select>`, `AI 답변이 쓰인 언어예요. ${escape(languageLabel(target))}로 옮길 때 지킬 것을 써요.`)}
+${chat ? field('읽을 대화', `<select class="text_pole" data-range>${RANGES.map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select>`) : ''}
+${field('바라는 점 (비워도 돼요)', '<textarea class="text_pole" rows="3" data-wish placeholder="예: 손님에게는 해요체, 동생에게는 편한 반말로 해 줘."></textarea>')}
+<p class="nrt-hint">AI를 한 번 불러요. 다 쓰면 먼저 보여 주고, 저장을 눌러야 적혀요.</p>`);
+    if (!await popup(setup, '쓰기 시작', { wide: false }).show()) return;
+    if (ctx().getCurrentChatId() !== chat || desk.job) return;
+    const own = characterScope(character.avatar, true);
+    const scope = book === 'character' ? own : openBook(book, true);
+    const save = saver(book);
+    const seen = [commonScope(), own, ...(book === 'chat' ? [chatScope()] : [])];
+    const old = scope.instruction.trim();
+    await read('지시문 쓰기 실패', async (mine, finish) => {
+        mine.note = '지시문을 쓰는 중이에요';
+        desk.progress(mine.note);
+        const text = await writeInstruction({
+            avatar: character.avatar,
+            count: Number(setup.querySelector('[data-range]')?.value ?? 0),
+            cards: seen.flatMap(item => item.cards).map(card => withNames(card, character.name, ctx().name1)),
+            words: seen.flatMap(item => item.words),
+            current: old,
+            wider: own.instruction.trim(),
+            wish: setup.querySelector('[data-wish]').value.trim(),
+            source: setup.querySelector('[data-from]').value,
+            target,
+            chat: book === 'chat',
+            // In a group {{char}} is whoever speaks, so a note for the whole chat needs names.
+            macro: book === 'character' || !ctx().groupId,
+        }, mine.signal);
+        finish();
+        await reviewInstruction(text, old, scope, save, book);
+    });
+}
+
+async function reviewInstruction(text, old, scope, save, book) {
+    const element = dialog(`<h3>AI가 쓴 번역 지시문</h3><p class="nrt-hint">읽어 보고 마음대로 고친 뒤 저장해 주세요. ‘${BOOKS[book]}’ 서책에 적혀요.${old ? ' 이미 적은 지시문이 있어서, 그것과 바꿀지 뒤에 붙일지 골라요.' : ''}</p>
+${old ? `<div class="nrt-styles" role="radiogroup" aria-label="저장하는 법"><label><input type="radio" name="nrt-way" value="new" checked><span>바꾸기</span></label><label><input type="radio" name="nrt-way" value="add"><span>뒤에 붙이기</span></label></div>` : ''}
+${field('답변 번역 지시문', `<textarea class="text_pole" rows="16" data-draft>${escape(text)}</textarea>`)}<p class="nrt-hint" aria-live="polite" data-size></p>`);
+    const draft = element.querySelector('[data-draft]');
+    const whole = () => element.querySelector('[value="add"]')?.checked ? `${scope.instruction.trim()}\n\n${draft.value.trim()}` : draft.value.trim();
+    const measure = () => { element.querySelector('[data-size]').textContent = `번역할 때마다 약 ${roughTokens(whole()).toLocaleString()}토큰을 더 보내요. 줄이고 싶으면 필요 없는 줄을 지워 주세요.`; };
+    element.addEventListener('input', measure);
+    measure();
+    if (!await popup(element, '저장', checked(() => draft.value.trim() ? '' : '지시문이 비어 있어요.')).show()) return;
+    // The box on the page may have been typed in while the AI was writing.
+    const before = scope.instruction;
+    const written = whole();
+    scope.instruction = written;
+    await save();
+    desk.unfold('texts');
+    desk.redraw();
+    toastr.success(before.trim() ? '번역 지시문을 저장했어요. 여기를 누르면 전 지시문으로 되돌려요.' : '번역 지시문을 저장했어요. 다음 번역부터 써요.', '나랏말', before.trim() ? { timeOut: 12000, onclick: async () => {
+        if (scope.instruction !== written) return;
+        scope.instruction = before;
+        try {
+            await save();
+            desk.redraw();
+        } catch (error) {
+            toastr.warning(error.message, '나랏말', { escapeHtml: true });
+        }
+    } } : {});
 }
 
 /** @param {object} values from the text the user selected */

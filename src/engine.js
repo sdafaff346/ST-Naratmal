@@ -5,6 +5,7 @@ import { matchHints, matchUserTerms } from './lexicon.js';
 import { matchWords, missedWords } from './words.js';
 import { findBanned } from './banned.js';
 import { mergeLevels, parseScene } from './memory.js';
+import { STIFF_ENOUGH, stiffness } from './stiff.js';
 import { cleanMarkers, markerNumbers, parseFootnotes, shiftMarkers } from './footnotes.js';
 
 const CHUNK = 7000;
@@ -39,7 +40,7 @@ export function parseReply(reply) {
     // Still thinking when the room ran out.
     if (!clean || (/^<(?:think|thinking|thought|reasoning)\b/i.test(clean) && !/<translation>/i.test(clean))) return { text: '', notes: [], footnotes: [], scene: [], cut: true };
     const scene = parseScene(clean.match(/<scene>([\s\S]*?)<\/scene>/i)?.[1]);
-    const notesText = clean.match(/<notes>([\s\S]*?)(?:<\/notes>|(?=<translation>))/i)?.[1] ?? '';
+    const notesText = clean.match(/<notes>([\s\S]*?)(?:<\/notes>|(?=<tries>|<translation>))/i)?.[1] ?? '';
     const notes = notesText.split('\n').map(line => line.replace(/^[-*\d.\s]+(?=\S)/, match => /\d/.test(match) && !/[.]/.test(match) ? match : '').split('||').map(part => part.trim()))
         .filter(parts => parts.length >= 2 && parts[0] && parts[1])
         .slice(0, 8).map(([source, meaning, used = '']) => ({ source, meaning, used }));
@@ -51,8 +52,8 @@ export function parseReply(reply) {
         const end = [...body.matchAll(/<\/translation>/gi)].at(-1)?.index ?? -1;
         return end < 0 ? { text: body.replace(/<\/?[a-z]*$/i, '').trim(), notes, footnotes: [], scene, cut: true } : { text: body.slice(0, end).trim(), notes, footnotes, scene, cut: false };
     }
-    if (['scene', 'notes'].some(tag => new RegExp(`<${tag}>`, 'i').test(clean) && !new RegExp(`</${tag}>`, 'i').test(clean))) return { text: '', notes, footnotes: [], scene, cut: true };
-    return { text: clean.replace(/<(scene|notes|footnotes)>[\s\S]*?(?:<\/\1>|$)/gi, '').replace(/<\/translation>/i, '').trim(), notes, footnotes, scene, cut: false, bare: true };
+    if (['scene', 'notes', 'tries'].some(tag => new RegExp(`<${tag}>`, 'i').test(clean) && !new RegExp(`</${tag}>`, 'i').test(clean))) return { text: '', notes, footnotes: [], scene, cut: true };
+    return { text: clean.replace(/<(scene|notes|tries|footnotes)>[\s\S]*?(?:<\/\1>|$)/gi, '').replace(/<\/translation>/i, '').trim(), notes, footnotes, scene, cut: false, bare: true };
 }
 
 const countLines = value => value.split('\n').filter(line => line.trim()).length;
@@ -89,7 +90,7 @@ export function untouchedLines(text, source, target) {
 const numbersIn = text => withoutSeals(text).replace(/(\d),(?=\d{3})/g, '$1').match(/\d{2,}/g) ?? [];
 
 /** Returns a reason for rejection, or an empty string. */
-function problem(text, source, pieces, { target, banned, book, game }) {
+function problem(text, source, pieces, { target, banned, book, game, spoken, wanted }) {
     if (!text) return { why: 'the translation was empty', hard: true, message: '번역이 비어 있어요.' };
     if (looksUntranslated(withoutSeals(text), target)) return { why: 'the output was not in the target language', hard: true, message: '모델이 번역하지 않거나 거절했어요.' };
     const length = withoutSeals(source).trim().length;
@@ -107,8 +108,9 @@ function problem(text, source, pieces, { target, banned, book, game }) {
     }
     const words = findBanned(withoutSeals(text), banned);
     const missed = missedWords(withoutSeals(text), book);
-    const why = [words.length && `it used forbidden words: ${words.join(', ')}`, missed.length && `it did not use the fixed wording from the word book: ${missed.join(', ')}`].filter(Boolean).join('; ');
-    return why ? { why, slips: words.length + missed.length } : null;
+    const stiff = spoken ? stiffness(withoutSeals(text), wanted) : [];
+    const why = [words.length && `it used forbidden words: ${words.join(', ')}`, missed.length && `it did not use the fixed wording from the word book: ${missed.join(', ')}`, stiff.length && `it reads like a translation, not like a Korean writer: too many ${stiff.join(', ')}. Leave the pronouns out or use names, and build the sentences anew`].filter(Boolean).join('; ');
+    return why ? { why, slips: words.length + missed.length + (stiff.length ? STIFF_ENOUGH : 0) } : null;
 }
 
 /**
@@ -159,8 +161,8 @@ export async function translate(job, request, onStep = () => {}) {
             context: index ? `${job.context ?? ''}\n[just before this passage]\n${parts[index - 1].slice(-600)}\n=> ${done[index - 1].slice(-600)}` : job.context,
         };
         onStep({ step: 'translate', index, total: parts.length, passes });
-        const rules = { target, banned, book: words, game: job.profile?.type === 'rpg' };
-        const slips = text => findBanned(text, banned).length + missedWords(withoutSeals(text), words).length;
+        const rules = { target, banned, book: words, game: job.profile?.type === 'rpg', spoken: target === 'ko' && !job.own, wanted: JSON.stringify([job.instructions, part.cards, words.map(word => word.meaning)]) };
+        const slips = text => findBanned(text, banned).length + missedWords(withoutSeals(text), words).length + (rules.spoken && stiffness(withoutSeals(text), rules.wanted).length ? STIFF_ENOUGH : 0);
         let best = null;
         let failure = null;
         /** A cut-off answer is asked for once more with room to finish. */
