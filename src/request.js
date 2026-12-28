@@ -137,6 +137,7 @@ export const WAITS = [5, 15, 45];
 
 function pause(seconds, signal) {
     return new Promise((resolve, reject) => {
+        if (signal?.aborted) return void reject(abortError());
         const stop = () => {
             clearTimeout(timer);
             reject(abortError());

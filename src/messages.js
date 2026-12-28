@@ -24,6 +24,17 @@ export function recordOf(message) {
     return record && record.hash === hash(message.mes) ? record : null;
 }
 
+/** What a translator would get to see of a text: no code, no tags, nothing inside the tags the user wants left alone. */
+export const bare = text => withoutSeals(seal(text, settings().skipTags.split(',')).text);
+
+/** The same message after SillyTavern read the chat file again; every message is a new object then. */
+function heirOf(message, chat) {
+    const list = ctx().chat;
+    if (list.includes(message)) return message;
+    if (ctx().getCurrentChatId() !== chat) return null;
+    return list.find(item => item.mes === message.mes && item.send_date === message.send_date && item.name === message.name) ?? null;
+}
+
 export const isBusy = message => jobs.has(message);
 export const cancel = message => jobs.get(message)?.controller.abort();
 export function cancelAll() {
@@ -203,11 +214,12 @@ export async function translateMessage(message, { force = false, style, quiet = 
     const outgoing = old?.direction === 'out';
     const target = outgoing ? languages().model : languages().target;
     const source = outgoing ? typed ?? old.text : message.mes;
-    if (!force && isAlready(withoutSeals(seal(source).text), languageCode(target))) return 'skipped';
+    if (!force && isAlready(bare(source), languageCode(target))) return 'skipped';
 
     jobs.get(message)?.controller.abort();
     const mine = { controller: new AbortController() };
     jobs.set(message, mine);
+    const key = message;
     const start = { chat: ctx().getCurrentChatId(), swipe: message.swipe_id, mes: message.mes };
     const status = statusFor(message, () => mine.controller.abort(), onWait);
     failures.delete(message);
@@ -220,7 +232,8 @@ export async function translateMessage(message, { force = false, style, quiet = 
             if (!quiet) toastr.info('코드나 그림만 있어서 번역할 글이 없어요.', '나랏말');
             return 'skipped';
         }
-        if (ctx().getCurrentChatId() !== start.chat || !ctx().chat.includes(message) || (outgoing && message.mes !== start.mes)) {
+        message = heirOf(key, start.chat);
+        if (ctx().getCurrentChatId() !== start.chat || !message || (outgoing && message.mes !== start.mes)) {
             status.close();
             return 'skipped';
         }
@@ -241,7 +254,7 @@ export async function translateMessage(message, { force = false, style, quiet = 
                 }
                 await ctx().saveChat();
                 // Edited while waiting: the new text still needs its translation.
-                if (message.swipe_id === start.swipe && jobs.get(message) === mine) return await translateMessage(message, { style, quiet });
+                if (message.swipe_id === start.swipe && jobs.get(key) === mine) return await translateMessage(message, { style, quiet });
                 return 'skipped';
             }
             message.extra = message.extra ?? {};
@@ -252,7 +265,7 @@ export async function translateMessage(message, { force = false, style, quiet = 
         await ctx().saveChat();
         return 'done';
     } catch (error) {
-        if (jobs.get(message) !== mine) return 'skipped';
+        if (jobs.get(key) !== mine) return 'skipped';
         if (error.name === 'AbortError') {
             status.close();
             return 'skipped';
@@ -262,7 +275,7 @@ export async function translateMessage(message, { force = false, style, quiet = 
         status.fail(error.message, () => translateMessage(message, { force: true, style, typed }));
         return 'failed';
     } finally {
-        if (jobs.get(message) === mine) jobs.delete(message);
+        if (jobs.get(key) === mine) jobs.delete(key);
         else status.close();
     }
 }
@@ -274,13 +287,15 @@ export async function translateOwn(message, { quiet = false, onWait } = {}) {
     jobs.get(message)?.controller.abort();
     const mine = { controller: new AbortController() };
     jobs.set(message, mine);
+    const key = message;
     const chat = ctx().getCurrentChatId();
     const status = statusFor(message, () => mine.controller.abort(), onWait);
     failures.delete(message);
     try {
         const result = await run(makeJob(message, source, languages().model, true), mine.controller.signal, status);
         if (jobs.get(message) !== mine) return 'skipped';
-        if (result.nothing || ctx().getCurrentChatId() !== chat || message.mes !== source) {
+        message = heirOf(key, chat);
+        if (result.nothing || ctx().getCurrentChatId() !== chat || message?.mes !== source) {
             status.close();
             if (result.nothing && !quiet) toastr.info('코드나 그림만 있어서 번역할 글이 없어요.', '나랏말');
             return 'skipped';
@@ -293,7 +308,7 @@ export async function translateOwn(message, { quiet = false, onWait } = {}) {
         await saved;
         return 'done';
     } catch (error) {
-        if (jobs.get(message) !== mine) return 'skipped';
+        if (jobs.get(key) !== mine) return 'skipped';
         if (error.name === 'AbortError') {
             status.close();
             return 'skipped';
@@ -303,7 +318,7 @@ export async function translateOwn(message, { quiet = false, onWait } = {}) {
         status.fail(error.message, () => translateOwn(message));
         return 'failed';
     } finally {
-        if (jobs.get(message) === mine) jobs.delete(message);
+        if (jobs.get(key) === mine) jobs.delete(key);
         else status.close();
     }
 }
@@ -327,7 +342,7 @@ export function keepTyped(message, source) {
 export async function translateOutgoing(message) {
     const { model } = languages();
     const source = message.mes;
-    if (!source?.trim() || message.is_system || recordOf(message) || isAlready(withoutSeals(seal(source).text), languageCode(model))) return;
+    if (!source?.trim() || message.is_system || recordOf(message) || isAlready(bare(source), languageCode(model))) return;
     const controller = new AbortController();
     const waiting = toastr.info('내 글을 옮기는 중이에요. 누르면 원문 그대로 보내요.', '나랏말', { timeOut: 0, extendedTimeOut: 0, onclick: () => controller.abort() });
     jobs.set(message, { controller });
@@ -524,10 +539,10 @@ const checked = new WeakMap();
 
 /** 'in': into the language the user reads. 'out': the user's own words into the language of the AI. '': nothing to do. */
 function direction(message, { target, model } = languages()) {
-    const pair = `${target}|${model}`;
+    const pair = `${target}|${model}|${settings().skipTags}`;
     const known = checked.get(message);
     if (known && known.mes === message.mes && known.pair === pair) return known.way;
-    const text = withoutSeals(seal(message.mes).text);
+    const text = bare(message.mes);
     let way = isAlready(text, languageCode(target)) ? '' : 'in';
     if (!way && message.is_user && !isAlready(text, languageCode(model))) way = 'out';
     checked.set(message, { mes: message.mes, pair, way });
@@ -560,12 +575,14 @@ async function runList(list, work, onProgress) {
     // Those that failed before go last, so that they cannot keep the others from their turn.
     const queue = [...list.filter(message => !failures.has(message)), ...list.filter(message => failures.has(message))];
     try {
-        for (const message of queue) {
+        for (const queued of queue) {
             if (run.stopped) total.stopped = 'user';
             else if (ctx().getCurrentChatId() !== chat) total.stopped = 'moved';
             if (total.stopped) break;
             // Deleted while the ones before it were being translated.
-            if (!ctx().chat.includes(message)) continue;
+            const message = heirOf(queued, chat);
+            // Someone is already at it: asking twice would only cost twice.
+            if (!message || isBusy(message)) continue;
             run.message = message;
             onProgress(total);
             const result = await work(message, seconds => {

@@ -115,7 +115,7 @@ export function describeCard(card) {
 
 /** Finds the JSON object in a model reply. */
 export function parseJson(reply) {
-    const clean = String(reply ?? '').replace(/<think[\s\S]*?<\/think[a-z]*>/gi, '');
+    const clean = String(reply ?? '').replace(/<(think|thinking|thought|reasoning)\b[\s\S]*?<\/\1\s*>/gi, '');
     // Words before the answer may hold {{user}}; the object itself starts with a quoted key.
     const start = clean.search(/\{\s*"/);
     const end = clean.lastIndexOf('}');

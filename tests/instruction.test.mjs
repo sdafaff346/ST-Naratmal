@@ -78,3 +78,9 @@ test('trying hard lines twice goes with the notes and never ends up in the text'
     assert.equal(read.notes.length, 1);
     assert.equal(parseReply('<tries>a || 하나').cut, true);
 });
+
+test('text to be added below the old instruction does not repeat it', () => {
+    const add = both({ current: 'OLD', append: true });
+    assert.match(add, /Write only what it lacks/);
+    assert.doesNotMatch(add, /complete new version/);
+});

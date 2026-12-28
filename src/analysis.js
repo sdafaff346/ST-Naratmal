@@ -94,7 +94,8 @@ export const SCAN = { part: 40000, message: 4000, most: 6 };
 /** Whole pieces of text put together into requests. When it is too much, the oldest chat goes first. */
 export function pack(card, lines, { part, most } = SCAN) {
     const head = card.match(new RegExp(`[\\s\\S]{1,${part}}`, 'g')) ?? [];
-    let room = Math.max(1, most - head.length) * part + (head.length ? part - head.at(-1).length : 0);
+    // The chat gets at least one request of its own, unless everything has to fit into a single one.
+    let room = Math.max(most > 1 ? 1 : 0, most - head.length) * part + (head.length ? part - head.at(-1).length : 0);
     const kept = [];
     for (const line of [...lines].reverse()) {
         room -= line.length + 2;

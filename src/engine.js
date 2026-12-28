@@ -5,6 +5,7 @@ import { matchHints, matchUserTerms } from './lexicon.js';
 import { matchWords, missedWords } from './words.js';
 import { findBanned } from './banned.js';
 import { mergeLevels, parseScene } from './memory.js';
+import { describeCard } from './cards.js';
 import { STIFF_ENOUGH, stiffness } from './stiff.js';
 import { cleanMarkers, markerNumbers, parseFootnotes, shiftMarkers } from './footnotes.js';
 
@@ -89,7 +90,11 @@ export function untouchedLines(text, source, target) {
 /** Small numbers are often better as words ("three days"), so only longer ones are compared. */
 const numbersIn = text => withoutSeals(text).replace(/(\d),(?=\d{3})/g, '$1').match(/\d{2,}/g) ?? [];
 
-/** Returns a reason for rejection, or an empty string. */
+/** Something is lost or broken: worse than any number of unwanted words. */
+const BROKEN = 1000;
+const cost = fault => fault ? fault.slips ?? BROKEN : 0;
+
+/** Returns what is wrong, or null. slips: how many unwanted words, when that is all. */
 function problem(text, source, pieces, { target, banned, book, game, spoken, wanted }) {
     if (!text) return { why: 'the translation was empty', hard: true, message: '번역이 비어 있어요.' };
     if (looksUntranslated(withoutSeals(text), target)) return { why: 'the output was not in the target language', hard: true, message: '모델이 번역하지 않거나 거절했어요.' };
@@ -161,9 +166,9 @@ export async function translate(job, request, onStep = () => {}) {
             context: index ? `${job.context ?? ''}\n[just before this passage]\n${parts[index - 1].slice(-600)}\n=> ${done[index - 1].slice(-600)}` : job.context,
         };
         onStep({ step: 'translate', index, total: parts.length, passes });
-        const rules = { target, banned, book: words, game: job.profile?.type === 'rpg', spoken: target === 'ko' && !job.own, wanted: JSON.stringify([job.instructions, part.cards, words.map(word => word.meaning)]) };
-        const slips = text => findBanned(text, banned).length + missedWords(withoutSeals(text), words).length + (rules.spoken && stiffness(withoutSeals(text), rules.wanted).length ? STIFF_ENOUGH : 0);
+        const rules = { target, banned, book: words, game: job.profile?.type === 'rpg', spoken: target === 'ko' && !job.own, wanted: [...Object.values(job.instructions ?? {}), ...(part.cards ?? []).map(describeCard), ...words.map(word => word.meaning)].join('\n') };
         let best = null;
+        let bestCost = Infinity;
         let failure = null;
         /** A cut-off answer is asked for once more with room to finish. */
         const ask = async messages => {
@@ -195,8 +200,11 @@ export async function translate(job, request, onStep = () => {}) {
                 continue;
             }
             failure = refused(reply, source) ? { why: 'the reply was not a translation', hard: true, message: '모델이 번역을 거절했어요.' } : problem(reply.text, source, pieces, rules);
-            if (!failure) { best = reply; break; }
-            if (!failure.hard && (!best || slips(reply.text) <= slips(best.text))) best = reply;
+            if (!failure?.hard && cost(failure) <= bestCost) {
+                best = reply;
+                bestCost = cost(failure);
+            }
+            if (!failure) break;
         }
         if (cut && !best) {
             const halves = splitText(raw, Math.ceil(raw.length * .6));
@@ -215,7 +223,7 @@ export async function translate(job, request, onStep = () => {}) {
                 const ratio = edited.length / Math.max(1, best.text.length);
                 // Verified edit: anything suspicious rolls back to the draft.
                 const wrong = problem(edited, source, pieces, rules);
-                if (!(short && !onlyTagMissing(edited, source)) && (!wrong || wrong.slips <= slips(best.text)) && ratio > 0.6 && ratio < 1.6
+                if (!(short && !onlyTagMissing(edited, source)) && (!wrong || wrong.slips <= bestCost) && ratio > 0.6 && ratio < 1.6
                     && markerNumbers(best.text).every(number => markerNumbers(edited).includes(number))) best.text = edited;
             } catch (error) {
                 if (error.name === 'AbortError') throw error;

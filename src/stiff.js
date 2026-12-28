@@ -13,8 +13,12 @@ const LEAST = 4;
 const ROOM = 70;
 
 /** The signs that crowd the text, or an empty list when it reads well enough. wanted: what the user wrote down; a word they ask for is no fault. */
+/** "Use a name instead of 그녀" asks for the check, not against it. */
+const AGAINST = /대신|않|말\s*(?:것|고|아)|마세요|마라|빼|피하|피해|금지|생략|줄[여이]|없이|avoid|never|don['’]?t|do not|omit|instead/i;
+const asksFor = (name, wanted) => wanted.split('\n').some(line => line.includes(name) && !AGAINST.test(line));
+
 export function stiffness(text, wanted = '') {
-    const found = Object.entries(SIGNS).filter(([name]) => name === '그' || !wanted.includes(name)).map(([name, pattern]) => [name, (text.match(pattern) ?? []).length]).filter(([, count]) => count);
+    const found = Object.entries(SIGNS).filter(([name]) => name === '그' || !asksFor(name, wanted)).map(([name, pattern]) => [name, (text.match(pattern) ?? []).length]).filter(([, count]) => count);
     const total = found.reduce((sum, [, count]) => sum + count, 0);
     const letters = (text.match(/[가-힣]/g) ?? []).length;
     return total >= LEAST && total * ROOM > letters ? found.sort((a, b) => b[1] - a[1]).map(([name]) => name) : [];

@@ -1,7 +1,7 @@
 // The three notebooks (all chats, this character, this chat) and everything written in them.
 
 import { characterScope, chatCharacters, chatScope, commonScope, ctx, languages, saveChatScope, saveSettings } from './store.js';
-import { CARD_FIELDS, cardNames, newCard, sameCard, useCharMacro, withNames } from './cards.js';
+import { CARD_FIELDS, cardNames, fillNames, newCard, sameCard, useCharMacro, withNames } from './cards.js';
 import { newWord, sameWord } from './words.js';
 import { analyseUser, scan, scanMaterial, writeInstruction } from './analysis.js';
 import { LANGUAGES, languageLabel } from './language.js';
@@ -49,13 +49,18 @@ export const saveBook = book => book === 'chat' ? saveChatScope() : saveSettings
 
 const choices = () => Object.fromEntries(Object.entries(BOOKS).filter(([book]) => canOpen(book)));
 
-/** Saves into the notebook that was chosen when the work began, unless that chat is gone. */
-function saver(book) {
+/**
+ * The notebook that was chosen when the work began, however long that takes. It is looked up anew each time, because
+ * SillyTavern replaces the data of a chat whenever it reads the file again.
+ */
+function keeper(book) {
     const chat = ctx().getCurrentChatId();
-    return async () => {
+    const avatar = currentCharacter()?.avatar;
+    const scope = () => {
         if (book === 'chat' && ctx().getCurrentChatId() !== chat) throw new Error('그 사이 다른 채팅으로 옮겨서 저장하지 못했어요.');
-        await saveBook(book);
+        return book === 'character' ? characterScope(avatar, true) : openBook(book, true);
     };
+    return { scope, save: async () => { scope(); await saveBook(book); } };
 }
 
 function cardForm(card) {
@@ -107,7 +112,7 @@ export async function editItem(kind, book, id) {
         const values = readForm(element);
         return list.missing(values) || (openBook(target())[list.key].some(item => item !== old && list.same(item, values)) ? `그 서책에 이미 있는 ${list.noun}예요.`.replace('낱말예요', '낱말이에요') : '');
     };
-    const save = saver(book);
+    const { save } = keeper(book);
     if (!await popup(element, '저장', checked(missing)).show()) return;
     const goal = target();
     const entry = old ? Object.assign(old, readForm(element), list.edited) : list.make(readForm(element));
@@ -139,7 +144,7 @@ export async function clearItems(kind, book) {
 
 /**
  * Drafts are only stored after the user has looked at them. Existing entries start unticked.
- * @param {{kind: 'card'|'word', drafts: object[], items: object[]}[]} groups
+ * @param {{kind: 'card'|'word', drafts: object[], items: () => object[]}[]} groups
  */
 async function reviewDraft(groups, commit, note = '', bot = null) {
     const only = groups.length === 1 && !bot ? groups[0] : null;
@@ -147,7 +152,7 @@ async function reviewDraft(groups, commit, note = '', bot = null) {
 ${bot ? `<label class="nrt-tick"><input type="checkbox" data-bot-use checked><span>봇 종류: ${escape(bot.label)}</span></label>` : ''}
 ${groups.map(({ kind, drafts, items }, at) => `<section data-group="${at}">${only ? '' : `<h4>${LISTS[kind].noun} ${drafts.length}개</h4>`}${drafts.map((draft, index) => {
         const list = LISTS[kind];
-        const exists = items.some(old => list.same(old, draft));
+        const exists = items().some(old => list.same(old, draft));
         return `<details class="nrt-draft" data-index="${index}"${only && drafts.length === 1 ? ' open' : ''}><summary><input type="checkbox" class="nrt-use"${exists ? '' : ' checked'} aria-label="${escape(list.title(draft))} 저장"> <b>${escape(list.title(draft))}</b>${exists ? '<i class="nrt-warn">체크하면 있던 것을 바꿔요</i>' : ''}${draft.check ? '<i class="nrt-warn">원작 확인 필요</i>' : ''}</summary>${list.form(draft)}</details>`;
     }).join('')}</section>`).join('')}`);
     const chosen = () => [...element.querySelectorAll('.nrt-draft')].filter(item => item.querySelector('.nrt-use').checked)
@@ -160,10 +165,10 @@ ${groups.map(({ kind, drafts, items }, at) => `<section data-group="${at}">${onl
     for (const { kind, drafts, items, item } of chosen()) {
         const list = LISTS[kind];
         const entry = list.make({ ...drafts[Number(item.dataset.index)], ...readForm(item) });
-        const old = items.find(one => list.same(one, entry));
+        const old = items().find(one => list.same(one, entry));
         // The AI does not decide this one, so a new draft keeps what the user chose before.
         if (old && kind === 'card') for (const key of ['swear', 'swearStyle']) entry[key] ||= old[key] ?? '';
-        place(kind, items, entry);
+        place(kind, items(), entry);
         count[list.noun] = (count[list.noun] ?? 0) + 1;
     }
     await commit();
@@ -191,12 +196,11 @@ async function read(title, work) {
 /** The user's own voice note, from what they wrote in this chat. */
 export async function draftOwn(book) {
     if (desk.job) return;
-    const { cards } = openBook(book, true);
-    const save = saver(book);
+    const { scope, save } = keeper(book);
     await read('나랏말', async (mine, finish) => {
         const drafts = await analyseUser(ownTurns(), languages().target, mine.signal);
         finish();
-        if (drafts.length) await reviewDraft([{ kind: 'card', drafts, items: cards }], save);
+        if (drafts.length) await reviewDraft([{ kind: 'card', drafts, items: () => scope().cards }], save);
         else toastr.info('내 글에서 말씨를 찾지 못했어요.', '나랏말');
     });
 }
@@ -234,8 +238,7 @@ ${bookField(book)}
     const want = wants();
     const goal = element.querySelector('[data-book]').value;
     const own = characterScope(character.avatar, true);
-    const scope = goal === 'character' ? own : openBook(goal, true);
-    const save = saver(goal);
+    const { scope, save } = keeper(goal);
     const all = key => [...commonScope()[key], ...(goal === 'chat' && chatScope().fresh[key] ? [] : own[key]), ...chatScope()[key]];
     const known = all('cards').map(card => withNames(card, character.name, ctx().name1));
     await read('스캔 실패', async (mine, finish) => {
@@ -248,7 +251,7 @@ ${bookField(book)}
         const hero = card => cardNames(card).some(name => name.toLowerCase() === character.name.toLowerCase());
         const single = goal !== 'common' && !ctx().groupId && (own.bot.type || found.type) === 'single';
         const cards = single && !known.some(hero) && found.cards.some(card => card.main || hero(card)) ? useCharMacro(found.cards, character.name) : found.cards;
-        const groups = [{ kind: 'word', drafts: found.words, items: scope.words }, { kind: 'card', drafts: cards, items: scope.cards }].filter(group => group.drafts.length);
+        const groups = [{ kind: 'word', drafts: found.words, items: () => scope().words }, { kind: 'card', drafts: cards, items: () => scope().cards }].filter(group => group.drafts.length);
         const unset = !own.bot.origin && !own.bot.type && (found.origin || found.type);
         const bot = unset ? {
             label: `${[found.origin && ORIGINS[found.origin], found.type && TYPES[found.type]].filter(Boolean).join(', ')}${found.work ? ` (${found.work})` : ''}`,
@@ -265,62 +268,67 @@ export async function draftInstruction(book) {
     if (!character || desk.job || book === 'common') return;
     const chat = ctx().getCurrentChatId();
     const { target } = languages();
+    const written = openBook(book).instruction.trim();
     const setup = dialog(`<h3>AI로 번역 지시문 쓰기</h3>
 <p class="nrt-hint">${escape(character.name)}의 설명, 로어북, 대화를 읽고, ${book === 'chat' ? '이 채팅에서만 달라진 관계와 부르는 말, 상황을' : '말투, 상황에 따라 달라지는 말투, 부르는 말, 서술 느낌을'} 번역 지시문으로 정리해요.</p>
 ${field('원문 언어', `<select class="text_pole" data-from>${options({ '': '알아서 찾기', ...LANGUAGES }, '')}</select>`, `AI 답변이 쓰인 언어예요. ${escape(languageLabel(target))}로 옮길 때 지킬 것을 써요.`)}
 ${chat ? field('읽을 대화', `<select class="text_pole" data-range>${RANGES.map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select>`) : ''}
+${written ? `<p class="nrt-hint">이미 적은 지시문이 있어요. 어떻게 할까요?</p><div class="nrt-styles" role="radiogroup" aria-label="이미 적은 지시문"><label><input type="radio" name="nrt-way" value="new" checked><span>살려서 새로 쓰기</span></label><label><input type="radio" name="nrt-way" value="add"><span>두고 덧붙이기</span></label></div>` : ''}
 ${field('바라는 점 (비워도 돼요)', '<textarea class="text_pole" rows="3" data-wish placeholder="예: 손님에게는 해요체, 동생에게는 편한 반말로 해 줘."></textarea>')}
 <p class="nrt-hint">AI를 한 번 불러요. 다 쓰면 먼저 보여 주고, 저장을 눌러야 적혀요.</p>`);
     if (!await popup(setup, '쓰기 시작', { wide: false }).show()) return;
     if (ctx().getCurrentChatId() !== chat || desk.job) return;
     const own = characterScope(character.avatar, true);
-    const scope = book === 'character' ? own : openBook(book, true);
-    const save = saver(book);
-    const seen = [commonScope(), own, ...(book === 'chat' ? [chatScope()] : [])];
-    const old = scope.instruction.trim();
+    const { scope, save } = keeper(book);
+    const append = Boolean(setup.querySelector('[value="add"]')?.checked);
+    const here = book === 'chat' ? chatScope() : null;
+    // Only what really goes to the translator: nothing switched off, nothing this chat sets aside.
+    const known = key => [...commonScope()[key], ...(here?.fresh[key] ? [] : own[key]), ...(here?.[key] ?? [])].filter(item => item.enabled);
+    // In a group {{char}} is whoever speaks, so a note for the whole chat needs names.
+    const macro = book === 'character' || !ctx().groupId;
     await read('지시문 쓰기 실패', async (mine, finish) => {
         mine.note = '지시문을 쓰는 중이에요';
         desk.progress(mine.note);
         const text = await writeInstruction({
             avatar: character.avatar,
             count: Number(setup.querySelector('[data-range]')?.value ?? 0),
-            cards: seen.flatMap(item => item.cards).map(card => withNames(card, character.name, ctx().name1)),
-            words: seen.flatMap(item => item.words),
-            current: old,
-            wider: own.instruction.trim(),
+            cards: known('cards').map(card => withNames(card, character.name, ctx().name1)),
+            words: known('words'),
+            current: written,
+            append,
+            wider: macro ? own.instruction.trim() : fillNames(own.instruction.trim(), character.name, '{{user}}'),
             wish: setup.querySelector('[data-wish]').value.trim(),
             source: setup.querySelector('[data-from]').value,
             target,
             chat: book === 'chat',
-            // In a group {{char}} is whoever speaks, so a note for the whole chat needs names.
-            macro: book === 'character' || !ctx().groupId,
+            macro,
         }, mine.signal);
         finish();
-        await reviewInstruction(text, old, scope, save, book);
+        await reviewInstruction(text, append, scope, save, book);
     });
 }
 
-async function reviewInstruction(text, old, scope, save, book) {
-    const element = dialog(`<h3>AI가 쓴 번역 지시문</h3><p class="nrt-hint">읽어 보고 마음대로 고친 뒤 저장해 주세요. ‘${BOOKS[book]}’ 서책에 적혀요.${old ? ' 이미 적은 지시문이 있어서, 그것과 바꿀지 뒤에 붙일지 골라요.' : ''}</p>
-${old ? `<div class="nrt-styles" role="radiogroup" aria-label="저장하는 법"><label><input type="radio" name="nrt-way" value="new" checked><span>바꾸기</span></label><label><input type="radio" name="nrt-way" value="add"><span>뒤에 붙이기</span></label></div>` : ''}
+async function reviewInstruction(text, append, scope, save, book) {
+    const old = scope().instruction.trim();
+    const element = dialog(`<h3>AI가 쓴 번역 지시문</h3><p class="nrt-hint">읽어 보고 마음대로 고친 뒤 저장해 주세요. ‘${BOOKS[book]}’ 서책에 적혀요.${!old ? '' : append ? ' 이미 적은 지시문은 그대로 두고 그 아래에 붙여요.' : ' 저장하면 이미 적은 지시문과 바뀌어요.'}</p>
 ${field('답변 번역 지시문', `<textarea class="text_pole" rows="16" data-draft>${escape(text)}</textarea>`)}<p class="nrt-hint" aria-live="polite" data-size></p>`);
     const draft = element.querySelector('[data-draft]');
-    const whole = () => element.querySelector('[value="add"]')?.checked ? `${scope.instruction.trim()}\n\n${draft.value.trim()}` : draft.value.trim();
+    const whole = () => append && scope().instruction.trim() ? `${scope().instruction.trim()}\n\n${draft.value.trim()}` : draft.value.trim();
     const measure = () => { element.querySelector('[data-size]').textContent = `번역할 때마다 약 ${roughTokens(whole()).toLocaleString()}토큰을 더 보내요. 줄이고 싶으면 필요 없는 줄을 지워 주세요.`; };
     element.addEventListener('input', measure);
     measure();
     if (!await popup(element, '저장', checked(() => draft.value.trim() ? '' : '지시문이 비어 있어요.')).show()) return;
     // The box on the page may have been typed in while the AI was writing.
-    const before = scope.instruction;
+    const before = scope().instruction;
     const written = whole();
-    scope.instruction = written;
+    scope().instruction = written;
     await save();
     desk.unfold('texts');
     desk.redraw();
     toastr.success(before.trim() ? '번역 지시문을 저장했어요. 여기를 누르면 전 지시문으로 되돌려요.' : '번역 지시문을 저장했어요. 다음 번역부터 써요.', '나랏말', before.trim() ? { timeOut: 12000, onclick: async () => {
-        if (scope.instruction !== written) return;
-        scope.instruction = before;
         try {
+            if (scope().instruction !== written) return;
+            scope().instruction = before;
             await save();
             desk.redraw();
         } catch (error) {

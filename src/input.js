@@ -1,10 +1,9 @@
 // The button in the message box: Korean becomes the language of the chat, a second press brings the Korean back.
 
 import { ctx, languages, settings } from './store.js';
-import { translateText } from './messages.js';
+import { bare, translateText } from './messages.js';
 import { stripMarkers } from './footnotes.js';
 import { isAlready, languageCode, languageLabel } from './language.js';
-import { seal, withoutSeals } from './seal.js';
 import { HAT } from './mascot.js';
 
 /** The last translated input: { chat, source, text }. Kept until it is sent, so the screen can show what was typed. */
@@ -47,7 +46,7 @@ export async function translateInput() {
     const { model } = languages();
     if (!source.trim()) return void toastr.info('입력창에 번역할 글을 먼저 써 주세요.', '나랏말');
     if (source.trimStart().startsWith('/')) return void toastr.info('슬래시 명령은 번역하지 않아요.', '나랏말');
-    if (isAlready(withoutSeals(seal(source).text), languageCode(model))) return void toastr.info(`이미 ${languageLabel(model)}로 쓴 글이에요.`, '나랏말');
+    if (isAlready(bare(source), languageCode(model))) return void toastr.info(`이미 ${languageLabel(model)}로 쓴 글이에요.`, '나랏말');
     const mine = running = new AbortController();
     refreshInputButton();
     try {

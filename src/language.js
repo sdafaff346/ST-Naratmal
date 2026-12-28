@@ -111,7 +111,7 @@ export function isAlready(text, target) {
     if (target === 'ko') return c.hangul / c.letters > 0.8;
     if (target === 'ja') return c.kana / c.letters > 0.3;
     if (target === 'zh') return c.kana === 0 && c.han / c.letters > 0.8;
-    if (target === 'en') return detectLanguages(text).join() === 'en';
+    if (target === 'en') return detectLanguages(text).join() === 'en' && ['', 'en'].includes(latinLanguage(text));
     if (target === 'ru') return count(text, /\p{Script=Cyrillic}/gu) / c.letters > 0.8;
     if (target === 'th') return count(text, /\p{Script=Thai}/gu) / count(text, /[\p{L}\p{M}]/gu) > 0.7;
     if (target === 'vi') return c.latin / c.letters > 0.8 && count(text, /[ăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/gi) / c.letters > 0.08;
