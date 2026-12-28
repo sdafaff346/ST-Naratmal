@@ -1,6 +1,6 @@
 // The settings: tabs that are always in sight, with everything in the open on each of them.
 
-import { KEY, NUMBERS, chatCharacters, chatScope, clamp, ctx, saveChatScope, saveSettings, settings } from './store.js';
+import { DEFAULTS, KEY, NUMBERS, chatCharacters, chatScope, clamp, ctx, saveChatScope, saveSettings, settings } from './store.js';
 import { LANGUAGES, languageLabel } from './language.js';
 import { profiles } from './request.js';
 import { paint, watchTheme } from './theme.js';
@@ -9,7 +9,7 @@ import { HAT, mascot } from './mascot.js';
 import { ICONS, bringOut, outside } from './icons.js';
 import { bulkRunning, failed, outdated, ownTurns, recordOf, showAll, stopBulk, translateAgain, translateAll, translated, untranslated } from './messages.js';
 import { stripMarkers } from './footnotes.js';
-import { BOOKS, ORIGINS, OWN_NEEDED, SWEAR, TYPES, WORD_KINDS, canOpen, clearItems, currentCharacter, desk, draftInstruction, draftOwn, editItem, openBook, removeItem, saveBook, scanAll } from './notebook.js';
+import { BOOKS, ORIGINS, OWN_NEEDED, SWEAR, TYPES, WORD_KINDS, canOpen, clearItems, currentCharacter, desk, draftInstruction, draftOwn, editItem, openBook, pasteWords, removeItem, saveBook, scanAll } from './notebook.js';
 import { STYLE, button, dialog, escape, field, mainButton, modelChoices, options, pickMessages, pony, popup } from './parts.js';
 import { openBackup, openRecords, openShare, saveShare, vaultActions, vaultPage } from './vault.js';
 
@@ -39,10 +39,16 @@ function headline(count = waiting('char')) {
     return count ? `옮길 답변이 ${count}개 있어요.` : '옮길 글을 기다리고 있어요.';
 }
 
+const RECENT = { 0: '밀린 것 모두', 10: '최근 10개만', 20: '최근 20개만', 50: '최근 50개만' };
+
 function workRow(replies = waiting('char')) {
     if (bulkRunning()) return `${button('bulk-stop', '멈추기')}<span class="nrt-progress" role="status">${progress}</span>`;
     const own = waiting('user');
-    return `${replies ? mainButton('bulk', `밀린 답변 ${replies}개 옮기기`, 'data-who="char"') : ''}${own ? button('bulk', `내 글 ${own}개 옮기기`, 'data-who="user"') : ''}${replies && own ? button('bulk', '모두 옮기기', 'data-who="all"') : ''}`;
+    const most = settings().recent || Infinity;
+    const some = count => count > most ? `최근 ${most}` : `${count}`;
+    // Worth a choice only when there is more than the smallest one.
+    const range = replies + own > 10 ? `<label class="nrt-range"><span>한 번에 옮길 양</span>${choice('data-set="recent"', RECENT, String(settings().recent))}</label>` : '';
+    return `${range}${replies ? mainButton('bulk', replies > most ? `최근 답변 ${most}개 옮기기` : `밀린 답변 ${replies}개 옮기기`, 'data-who="char"') : ''}${own ? button('bulk', `내 글 ${some(own)}개 옮기기`, 'data-who="user"') : ''}${replies && own ? button('bulk', replies + own > most ? `답변과 내 글 최근 ${most}개` : '모두 옮기기', 'data-who="all"') : ''}`;
 }
 
 function staleNote() {
@@ -153,7 +159,7 @@ function wordsPart(words, busy) {
     return `${none(words, '아직 비어 있어요. 예: Night Oven → 밤의 화덕')}
 ${aside('words', '낱말')}
 <ul class="nrt-entries">${words.map(item => entry('word', item, item.target, item.kind ? `<i>${WORD_KINDS[item.kind]}</i>` : '', [item.source, item.note].filter(Boolean).join('. '))).join('')}</ul>
-<div class="nrt-row">${button('new', '낱말 적기', `data-kind="word" ${busy}`)}${words.length ? button('clear', '모두 비우기', `data-kind="word" ${busy}`) : ''}</div>`;
+<div class="nrt-row">${button('new', '낱말 적기', `data-kind="word" ${busy}`)}${button('paste', '여러 개 붙여넣기', busy)}${words.length ? button('clear', '모두 비우기', `data-kind="word" ${busy}`) : ''}</div>`;
 }
 
 function ownButton() {
@@ -212,7 +218,7 @@ function bookPage() {
 <p class="nrt-tell">${BOOK_TELL[page]()}</p>${page === 'character' ? memberPicker() : ''}
 ${scannable ? `<div class="nrt-row">${mainButton('ai-scan', '낱말과 말씨 채우기', busy)}${mainButton('ai-guide', '번역 지시문 쓰기', busy)}</div>${hint('AI가 캐릭터 설명, 로어북, 대화를 읽고 대신 써 줘요. 보고 나서 저장할지 정해요.')}` : ''}
 <div class="nrt-job" role="status"${desk.job ? '' : ' hidden'}>${pony('run')}<span>${desk.job?.note ?? '자료를 읽는 중이에요'}</span>${button('ai-stop', '취소')}</div></section>
-${fold('words', '낱말', scope.words.length, '지명, 조직, 기술을 늘 같은 말로 옮겨요. 메시지의 책 아이콘으로도 넣어요.', wordsPart(scope.words, busy))}
+${fold('words', '낱말', scope.words.length, '이름은 늘 같은 말로, 속어는 문장에 맞게 옮겨요. 메시지의 책 아이콘으로도 넣어요.', wordsPart(scope.words, busy))}
 ${fold('cards', '말씨', scope.cards.length, '인물마다 존댓말, 말끝, 사투리, 욕 강도를 정해요.', cardsPart(scope.cards, busy))}
 ${page !== 'common' && scope.fixes.length ? fold('fixes', '고친 문장', scope.fixes.length, '내가 고친 번역을 다음 번역이 따라 해요.', fixesPart(scope.fixes)) : ''}
 ${fold('texts', '지시문과 금지어', written, '번역할 때 지킬 것과 쓰지 말 말을 적어요.', textsPart(scope))}
@@ -352,7 +358,7 @@ async function work(start) {
     else toastr.success(words, '나랏말');
 }
 
-export const runBulk = (who = 'char') => work(onProgress => translateAll(who, onProgress));
+export const runBulk = (who = 'char', count = 0) => work(onProgress => translateAll(who, onProgress, count));
 
 /** Translations to do again; those that no longer fit the notebooks are already ticked. */
 export async function askAgain(only, hint = '') {
@@ -372,7 +378,7 @@ export async function askAgain(only, hint = '') {
 
 // ---- events
 
-const REDRAW = new Set(['enabled', 'autoIn', 'style', 'footnotes', 'review', 'pony', 'theme', 'profile', 'helper', 'inputIcon']);
+const REDRAW = new Set(['enabled', 'autoIn', 'style', 'footnotes', 'review', 'pony', 'theme', 'profile', 'helper', 'inputIcon', 'recent']);
 
 async function pickLanguage(value, save) {
     let name = value;
@@ -391,6 +397,7 @@ function store(target) {
     if (set) {
         const data = settings();
         if (target.type === 'checkbox') data[set] = target.checked;
+        else if (typeof DEFAULTS[set] === 'number' && !NUMBERS[set]) data[set] = Number(target.value) || 0;
         else if (typeof data[set] === 'boolean') data[set] = target.value === 'true';
         else if (NUMBERS[set]) {
             // An emptied box keeps the old number instead of falling to the minimum.
@@ -457,7 +464,7 @@ function showGuide(on) {
 
 const actions = {
     ...vaultActions,
-    bulk: ({ who }) => runBulk(who),
+    bulk: ({ who }) => runBulk(who, settings().recent),
     'bulk-stop': stopBulk,
     'guide-on': () => showGuide(true),
     'guide-off': () => showGuide(false),
@@ -468,6 +475,7 @@ const actions = {
     'ai-stop': () => desk.job?.abort(),
     new: ({ kind }) => editItem(kind, page),
     edit: ({ kind, id }) => editItem(kind, page, id),
+    paste: () => pasteWords(page),
     delete: ({ kind, id }) => removeItem(kind, page, id),
     clear: ({ kind }) => clearItems(kind, page),
     forget: async ({ index }) => {

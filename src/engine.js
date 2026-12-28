@@ -1,5 +1,5 @@
 import { missingSeals, seal, unseal, withoutSeals } from './seal.js';
-import { detectLanguages, isAlready, languageCode, looksUntranslated } from './language.js';
+import { detectLanguages, finerLanguage, isAlready, languageCode, looksUntranslated } from './language.js';
 import { buildReview, buildTranslation } from './prompt.js';
 import { matchHints, matchUserTerms } from './lexicon.js';
 import { matchWords, missedWords } from './words.js';
@@ -159,10 +159,12 @@ export async function translate(job, request, onStep = () => {}) {
             scene: job.scene && !halved,
             levels: mergeLevels(job.levels ?? [], scene),
             source,
+            // It speaks about the whole text, so a mere part of it goes without.
+            previous: parts.length === 1 ? job.previous : '',
             languages,
             words,
             terms: matchUserTerms(plain, job.dictionaries ?? []).filter(([term]) => !inBook.has(term.toLowerCase())),
-            hints: matchHints(plain, languages),
+            hints: matchHints(plain, [...languages, ...finerLanguage(plain)]).filter(([term]) => !inBook.has(term.toLowerCase())),
             context: index ? `${job.context ?? ''}\n[just before this passage]\n${parts[index - 1].slice(-600)}\n=> ${done[index - 1].slice(-600)}` : job.context,
         };
         onStep({ step: 'translate', index, total: parts.length, passes });

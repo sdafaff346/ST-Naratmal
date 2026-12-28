@@ -73,13 +73,13 @@ function registerCommands() {
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'naratmal-all',
         callback: async (_, value) => {
-            const who = String(value ?? '').trim() || 'char';
-            if (['char', 'user', 'all'].includes(who)) await runBulk(who);
-            else toastr.warning('char, user, all 중에 하나를 적어 주세요.', '나랏말');
+            const [who = 'char', count = '0'] = String(value ?? '').trim().replace(/^(?=\d)/, 'char ').split(/\s+/).filter(Boolean);
+            if (['char', 'user', 'all'].includes(who) && /^\d+$/.test(count)) await runBulk(who, Number(count));
+            else toastr.warning('char, user, all 중에 하나를 적고, 최근 것만 옮기려면 개수를 붙여 주세요. 예: char 20', '나랏말');
             return '';
         },
-        unnamedArgumentList: [SlashCommandArgument.fromProps({ description: 'char(답변), user(내 글), all(모두). 비우면 답변', typeList: ARGUMENT_TYPE.STRING, isRequired: false })],
-        helpString: '아직 번역하지 않은 글을 한꺼번에 번역해요. 예: <code>/naratmal-all user</code>',
+        unnamedArgumentList: [SlashCommandArgument.fromProps({ description: 'char(답변), user(내 글), all(모두). 비우면 답변. 뒤에 개수를 적으면 최근 것만', typeList: ARGUMENT_TYPE.STRING, isRequired: false })],
+        helpString: '아직 번역하지 않은 글을 한꺼번에 번역해요. 예: <code>/naratmal-all user</code>, 최근 20개만 <code>/naratmal-all char 20</code>',
     }));
 }
 

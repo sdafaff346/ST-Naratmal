@@ -4,7 +4,8 @@ import { parseJson, text } from './cards.js';
 import { stripMarkers } from './footnotes.js';
 
 export const WORD_FIELDS = ['source', 'target', 'kind', 'note'];
-const KINDS = ['place', 'group', 'skill', 'item'];
+/** slang: understood as noted, but worded to fit the sentence. All other kinds keep one fixed wording. */
+const KINDS = ['place', 'group', 'skill', 'item', 'slang'];
 
 let counter = 0;
 export function newWord(values = {}) {
@@ -30,8 +31,16 @@ export function mergeWords(characterWords, chatWords) {
     return [...chat, ...characterWords.filter(word => usable(word) && !chat.some(other => sameWord(word, other)))];
 }
 
-function pattern(name) {
+/** @param {boolean} loose slang is used as a verb, too: slay, slayed, slayin' */
+function pattern(name, loose = false) {
     const escaped = name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (loose && /[a-z]{3}$/i.test(name)) {
+        const last = escaped.at(-1);
+        const forms = last === 'e' ? `${escaped.slice(0, -1)}(?:e[sd]?|ing|in'?)` : /[^aeiou]y$/.test(escaped) ? `${escaped.slice(0, -1)}(?:y|ies|ied|ying|yin')` : `${escaped}(?:e?s|${/[aeiouwxy]/.test(last) ? '' : `${last}?`}(?:ed|ing|in'?))?`;
+        return new RegExp(`(?<![\\p{Script=Latin}\\d])${forms}(?![\\p{Script=Latin}\\d])`, 'gu');
+    }
+    // 킹받다 also stands for 킹받네, 킹받아.
+    if (loose && /^[가-힣 ]{2,}다$/.test(name)) return new RegExp(`(?<![가-힣])${escaped.slice(0, -1)}`, 'gu');
     // Latin words need borders (a plural is fine); Korean takes particles after the word, so only the front is checked.
     if (/^[\x00-\u024f]+$/.test(name)) return new RegExp(`(?<![\\p{Script=Latin}\\d])${/[^aeiou]y$/.test(escaped) ? `${escaped.slice(0, -1)}(?:y|ies)` : `${escaped}(?:e?s)?`}(?![\\p{Script=Latin}\\d])`, 'gu');
     return new RegExp(/^[가-힣]/.test(name) ? `(?<![가-힣])${escaped}` : escaped, 'gu');
@@ -47,7 +56,7 @@ export function matchWords(source, words, reverse = false, limit = 60) {
     const hits = new Map();
     const names = words.flatMap(word => spellings(word[from]).map(name => ({ word, name }))).sort((a, b) => b.name.length - a.name.length);
     for (const { word, name } of names) {
-        const next = rest.replace(pattern(name.replace(/’/g, '\'')), '\n');
+        const next = rest.replace(pattern(name.replace(/’/g, '\''), word.kind === 'slang'), '\n');
         if (next !== rest) hits.set(word, [...hits.get(word) ?? [], name]);
         rest = next;
     }
@@ -57,15 +66,30 @@ export function matchWords(source, words, reverse = false, limit = 60) {
 
 const squeeze = text => text.toLowerCase().replace(/’/g, '\'').replace(/\s+/g, '');
 
-/** Matched words whose fixed translation does not appear in the result. Spacing is not held against it. */
+/** Matched words whose fixed translation does not appear in the result. Spacing is not held against it, and slang has no fixed one. */
 export function missedWords(translation, matched) {
     const text = squeeze(stripMarkers(translation));
     const plain = translation.toLowerCase().replace(/’/g, '\'');
-    return matched.filter(word => !word.accepted.some(name => text.includes(squeeze(name)) || pattern(name.replace(/’/g, '\'')).test(plain))).map(word => `${word.names[0]} → ${word.meaning}`);
+    return matched.filter(word => word.kind !== 'slang' && !word.accepted.some(name => text.includes(squeeze(name)) || pattern(name.replace(/’/g, '\'')).test(plain))).map(word => `${word.names[0]} → ${word.meaning}`);
 }
 
-export function describeWord({ names, meaning, kind, note }) {
-    return [`${names.join(', ')} = ${meaning}`, kind, note.replace(/\s*\n+\s*/g, ' / ')].filter(Boolean).join(' | ');
+export function describeWord({ names, meaning, accepted, kind, note }) {
+    const slang = kind === 'slang';
+    return [`${names.join(', ')} = ${slang ? accepted.join(' / ') : meaning}`, slang ? '' : kind, note.replace(/\s*\n+\s*/g, ' / ')].filter(Boolean).join(' | ');
+}
+
+/** Lines like "Night Oven = 밤의 화덕 | a bakery", pasted from anywhere. bad: how many lines were not understood. */
+export function parseLines(value, kind = '') {
+    const words = [];
+    let bad = 0;
+    for (const line of String(value ?? '').split('\n').map(item => item.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '').trim()).filter(Boolean)) {
+        const [, source = '', rest = ''] = line.match(/^(.+?)\s*(?:=>|->|→|=|\t)\s*(.+)$/) ?? [];
+        const [target, ...note] = rest.split('|');
+        const word = newWord({ source, target, kind, note: note.join('|') });
+        if (usable(word)) words.push(word);
+        else bad++;
+    }
+    return { words, bad };
 }
 
 /** Reads the model's draft and leaves out anything already in the book. */

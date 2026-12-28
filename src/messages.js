@@ -1,10 +1,10 @@
 import { KEY, characterScope, chatScope, ctx, languages, resolveScopes, saveChatScope, saveSettings, settings, speakersOf } from './store.js';
 import { hash } from './hash.js';
 import { basis, staleReasons } from './stale.js';
-import { mix } from './pairs.js';
+import { align, join, mix } from './pairs.js';
 import { request, spareProfile } from './request.js';
 import { translate } from './engine.js';
-import { cleanMarkers, renderFootnotes, stripMarkers } from './footnotes.js';
+import { cleanMarkers, renderFootnotes, shiftMarkers, stripMarkers } from './footnotes.js';
 import { pickCards } from './cards.js';
 import { addFixes, corrections, mergeLevels, rewrittenLines } from './memory.js';
 import { parseBanned } from './banned.js';
@@ -139,16 +139,19 @@ export async function forgetLevels() {
     await ctx().saveChat();
 }
 
-function makeJob(message, source, target, outgoing, style) {
+function makeJob(message, source, target, outgoing, style, wish = '') {
     const options = settings();
     const scopes = resolveScopes(message);
     const context = earlier(message, options.contextCount);
     // English has no speech levels to keep apart.
     const scene = options.scene && !outgoing && languageCode(target) !== 'en';
     const cards = pickCards(scopes.cards, { source, context, speaker: message.name, single: scopes.bot.type === 'single' });
+    const now = recordOf(message);
     return {
         source,
         target,
+        wish,
+        previous: wish && now?.direction === 'in' ? bare(stripMarkers(now.text)) : '',
         context,
         cards,
         speaker: message.name,
@@ -206,9 +209,9 @@ const attempt = async (job, ...how) => ({ ...await run(job, ...how), ...basis(jo
 
 /**
  * Runs one job on a message. Returns 'done', 'skipped' or 'failed'.
- * @param {{force?: boolean, style?: string, quiet?: boolean, typed?: string}} options typed: what the user's own message should say from now on
+ * @param {{force?: boolean, style?: string, quiet?: boolean, typed?: string, wish?: string}} options wish: what the user asks for this once. typed: what the user's own message should say from now on
  */
-export async function translateMessage(message, { force = false, style, quiet = false, typed, onWait } = {}) {
+export async function translateMessage(message, { force = false, style, quiet = false, typed, wish = '', onWait } = {}) {
     const old = recordOf(message);
     if (!message?.mes?.trim() || message.is_system || (old && !force)) return 'skipped';
     const outgoing = old?.direction === 'out';
@@ -224,7 +227,7 @@ export async function translateMessage(message, { force = false, style, quiet = 
     const status = statusFor(message, () => mine.controller.abort(), onWait);
     failures.delete(message);
     try {
-        const result = await attempt(makeJob(message, source, target, outgoing, style), mine.controller.signal, status);
+        const result = await attempt(makeJob(message, source, target, outgoing, style, wish), mine.controller.signal, status);
         // A newer request for the same message owns the result now.
         if (jobs.get(message) !== mine) return 'skipped';
         if (result.nothing) {
@@ -254,7 +257,7 @@ export async function translateMessage(message, { force = false, style, quiet = 
                 }
                 await ctx().saveChat();
                 // Edited while waiting: the new text still needs its translation.
-                if (message.swipe_id === start.swipe && jobs.get(key) === mine) return await translateMessage(message, { style, quiet });
+                if (message.swipe_id === start.swipe && jobs.get(key) === mine) return await translateMessage(message, { style, quiet, wish });
                 return 'skipped';
             }
             message.extra = message.extra ?? {};
@@ -272,7 +275,7 @@ export async function translateMessage(message, { force = false, style, quiet = 
         }
         console.error('[나랏말]', error);
         failures.set(message, error);
-        status.fail(error.message, () => translateMessage(message, { force: true, style, typed }));
+        status.fail(error.message, () => translateMessage(message, { force: true, style, typed, wish }));
         return 'failed';
     } finally {
         if (jobs.get(key) === mine) jobs.delete(key);
@@ -392,9 +395,46 @@ export async function saveEdit(message, text) {
 }
 
 /** Another translation of the same reply to put beside the current one. Nothing changes until the user picks. */
-export function another(message, { style, profile }, signal) {
+export function another(message, { style, profile, wish }, signal) {
     const { target } = languages();
-    return attempt(makeJob(message, message.mes, target, false, style), signal, null, profile).then(result => ({ ...version(result), style }));
+    return attempt(makeJob(message, message.mes, target, false, style, wish), signal, null, profile).then(result => ({ ...version(result), style }));
+}
+
+/**
+ * Translates one paragraph of a message again and puts it in its place.
+ * @returns {Promise<'done'|'nothing'|'moved'>} moved: the message or its translation changed meanwhile
+ */
+export async function retakePart(message, index, wish, signal) {
+    const chat = ctx().getCurrentChatId();
+    let record = recordOf(message);
+    const before = record.text;
+    const [source, now] = align(message.mes, before);
+    const near = at => source.parts[at]?.trim() ? `${bare(source.parts[at]).trim()}\n=> ${bare(stripMarkers(now.parts[at])).trim()}` : '';
+    const job = makeJob(message, source.parts[index], languages().target, false, record.style, wish);
+    Object.assign(job, {
+        previous: bare(stripMarkers(now.parts[index])).trim(),
+        context: [job.context, '[the paragraphs around this one]', near(index - 1), near(index + 1)].filter(Boolean).join('\n\n'),
+        levels: job.scene ? mergeLevels(job.levels, record.scene ?? []) : [],
+        scene: false,
+    });
+    const result = await run(job, signal);
+    if (result.nothing) return 'nothing';
+    // The chat may have been drawn again meanwhile, with new objects for the same messages.
+    message = ctx().getCurrentChatId() === chat ? heirOf(message, chat) : null;
+    record = recordOf(message);
+    if (record?.text !== before) return 'moved';
+    const first = record.footnotes ?? [];
+    const parts = [...now.parts];
+    // One paragraph has to stay one, or it would lose its place beside the original.
+    const flat = now.gaps.some(gap => !/\n\s*\n/.test(gap)) ? result.text.replace(/\s*\n\s*/g, ' ') : result.text.replace(/\n\s*\n/g, '\n');
+    parts[index] = shiftMarkers(now.gaps.length ? flat : result.text, first.length);
+    const made = cleanMarkers(join({ parts, gaps: now.gaps }), [...first, ...result.footnotes].map((text, at) => ({ number: at + 1, text })));
+    const past = pastOf(record, made.text);
+    const notes = [...record.notes ?? [], ...result.notes.filter(note => !record.notes?.some(old => old.source === note.source))];
+    Object.assign(record, made, { past, notes, leftover: result.leftover, view: 'translated' });
+    show(message);
+    await ctx().saveChat();
+    return 'done';
 }
 
 /** Puts a translation together from pieces of the current one and another one. @param {boolean[]} picks true: from the other */
@@ -560,7 +600,8 @@ export function untranslated(who = 'char') {
     });
 }
 
-export const translateAll = (who, onProgress) => runList(untranslated(who), (message, onWait) => (direction(message) === 'out' ? translateOwn : translateMessage)(message, { quiet: true, onWait }), onProgress);
+/** @param {number} count only the newest ones, 0 for all */
+export const translateAll = (who, onProgress, count = 0) => runList(untranslated(who).slice(-count || 0), (message, onWait) => (direction(message) === 'out' ? translateOwn : translateMessage)(message, { quiet: true, onWait }), onProgress);
 
 /** Translates chosen messages again, each in the style it had. */
 export const translateAgain = (messages, onProgress) => runList(messages, (message, onWait) => translateMessage(message, { force: true, quiet: true, style: recordOf(message)?.style, onWait }), onProgress);

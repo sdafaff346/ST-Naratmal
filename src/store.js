@@ -25,6 +25,8 @@ export const DEFAULTS = {
     maxTokens: 8192,
     timeout: 180,
     contextCount: 2,
+    /** How many waiting messages one press translates, newest first; 0 for all. */
+    recent: 0,
     skipTags: '',
     pony: 'move',
     theme: 'auto',

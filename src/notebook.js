@@ -2,18 +2,18 @@
 
 import { characterScope, chatCharacters, chatScope, commonScope, ctx, languages, saveChatScope, saveSettings } from './store.js';
 import { CARD_FIELDS, cardNames, fillNames, newCard, sameCard, useCharMacro, withNames } from './cards.js';
-import { newWord, sameWord } from './words.js';
-import { analyseUser, scan, scanMaterial, writeInstruction } from './analysis.js';
+import { newWord, parseLines, sameWord, spellings } from './words.js';
+import { analyseUser, lookUp, scan, scanMaterial, writeInstruction } from './analysis.js';
 import { LANGUAGES, languageLabel } from './language.js';
 import { roughTokens } from './request.js';
-import { ownTurns } from './messages.js';
-import { ERASE, checked, dialog, escape, field, options, popup, readForm } from './parts.js';
+import { bare, ownTurns } from './messages.js';
+import { ERASE, button, checked, dialog, escape, field, options, popup, readForm } from './parts.js';
 
 export const BOOKS = { common: '모든 채팅', character: '이 캐릭터', chat: '이 채팅' };
 export const ORIGINS = { '': '정하지 않음', original: '1차 창작', fan: '2차 창작' };
 export const TYPES = { '': '정하지 않음', single: '1인봇', multi: '다인봇', sim: '시뮬레이션봇', rpg: 'RPG봇' };
 export const SWEAR = { '': '원문만큼', none: '욕 없이', mild: '순하게', strong: '세게', max: '아주 세게' };
-export const WORD_KINDS = { '': '정하지 않음', place: '지명', group: '조직', skill: '기술', item: '물건' };
+export const WORD_KINDS = { '': '정하지 않음', place: '지명', group: '조직', skill: '기술', item: '물건', slang: '속어·관용 표현' };
 export const OWN_NEEDED = 4;
 const FIELD_UI = {
     name: ['이름', '1인봇은 {{char}}, 아니면 원문 이름', 1],
@@ -74,7 +74,61 @@ function cardForm(card) {
 }
 
 export function wordForm(word) {
-    return `${field('원문 낱말', `<input class="text_pole" data-field="source" value="${escape(word.source)}" placeholder="예: Night Oven">`, '다르게도 쓰면 쉼표로 나눠 적어요.')}${field('번역할 말', `<input class="text_pole" data-field="target" value="${escape(word.target)}" placeholder="예: 밤의 화덕">`)}${field('종류', `<select class="text_pole" data-field="kind">${options(WORD_KINDS, word.kind)}</select>`)}${field('뜻이나 설명', `<textarea class="text_pole" rows="2" data-field="note" placeholder="예: 밤에만 여는 빵집">${escape(word.note)}</textarea>`, '번역 모델만 읽고, 번역문에는 나오지 않아요.')}`;
+    return `${field('원문 낱말', `<input class="text_pole" data-field="source" value="${escape(word.source)}" placeholder="예: Night Oven">`, '다르게도 쓰면 쉼표로 나눠 적어요.')}${field('번역할 말', `<input class="text_pole" data-field="target" value="${escape(word.target)}" placeholder="예: 밤의 화덕">`)}${field('종류', `<select class="text_pole" data-field="kind">${options(WORD_KINDS, word.kind)}</select>`, '속어·관용 표현은 문장에 맞게 바꿔 써요. 번역을 여러 개 적으면 어울리는 것을 골라요. 나머지는 적은 말 그대로 써요.')}${field('뜻이나 설명', `<textarea class="text_pole" rows="2" data-field="note" placeholder="예: 밤에만 여는 빵집">${escape(word.note)}</textarea>`, '번역 모델만 읽고, 번역문에는 나오지 않아요.')}`;
+}
+
+/** The sentences around a word: in this text, else in the newest message that has it. */
+function exampleOf(word, first = '') {
+    const low = word.toLowerCase();
+    for (const text of [first, ...[...ctx().chat ?? []].reverse().filter(item => !item.is_system).map(item => item.mes ?? '')]) {
+        const at = text.toLowerCase().indexOf(low);
+        if (at >= 0) return bare(text.slice(Math.max(0, at - 300), at + word.length + 300)).trim();
+    }
+    return '';
+}
+
+/** Adds a button to a word form that asks the AI what the word means and offers renderings. Returns what stops it. */
+function addMeaning(element, first) {
+    const input = name => element.querySelector(`[data-field="${name}"]`);
+    const part = document.createElement('div');
+    part.className = 'nrt-meaning';
+    part.innerHTML = `${button('mean', 'AI에게 뜻 물어보기')}<div aria-live="polite"></div>`;
+    input('source').closest('.nrt-field').after(part);
+    const [ask, box] = part.children;
+    let running = null;
+    let found = null;
+    let filled = '';
+    ask.addEventListener('click', async () => {
+        if (running) return running.abort();
+        const [word] = spellings(input('source').value);
+        if (!word) return void toastr.info('원문 낱말을 먼저 고르거나 적어 주세요.', '나랏말');
+        const mine = running = new AbortController();
+        ask.textContent = '묻는 중이에요. 취소';
+        try {
+            found = { word, ...await lookUp(word, exampleOf(word, first), languages().target, mine.signal) };
+            box.innerHTML = `<p><b>${escape(word)}</b>${escape([found.meaning, found.tone].filter(Boolean).join(' '))}</p><p class="nrt-hint">마음에 드는 말을 누르면 아래에 채워져요. 여러 개 골라도 돼요.</p>
+<div class="nrt-offers">${found.options.map((item, index) => `<button type="button" data-offer="${index}"><b>${escape(item.target)}</b>${item.feel ? `<small>${escape(item.feel)}</small>` : ''}</button>`).join('')}</div>`;
+        } catch (error) {
+            if (error.name !== 'AbortError') toastr.error(error.message, '뜻을 묻지 못했어요', { escapeHtml: true });
+        } finally {
+            running = null;
+            ask.textContent = 'AI에게 뜻 물어보기';
+        }
+    });
+    box.addEventListener('click', ({ target }) => {
+        const offer = target.closest('[data-offer]');
+        if (!offer) return;
+        offer.setAttribute('aria-pressed', String(offer.getAttribute('aria-pressed') !== 'true'));
+        input('target').value = [...box.querySelectorAll('[aria-pressed="true"]')].map(item => found.options[item.dataset.offer].target).join(', ');
+        input('kind').value = found.kind;
+        // Another word may have been picked since; its other forms do not belong there.
+        const now = spellings(input('source').value);
+        if (now[0] === found.word) input('source').value = [...now, ...found.forms.filter(form => !now.some(old => old.toLowerCase() === form.toLowerCase()))].join(', ');
+        const note = [found.meaning, found.tone].filter(Boolean).join(' ');
+        // What the user wrote there themselves stays.
+        if (!input('note').value.trim() || input('note').value === filled) input('note').value = filled = note;
+    });
+    return () => running?.abort();
 }
 
 export const bookField = (book, label = '적을 서책') => field(label, `<select class="text_pole" data-book>${options(choices(), book)}</select>`);
@@ -113,7 +167,10 @@ export async function editItem(kind, book, id) {
         return list.missing(values) || (openBook(target())[list.key].some(item => item !== old && list.same(item, values)) ? `그 서책에 이미 있는 ${list.noun}예요.`.replace('낱말예요', '낱말이에요') : '');
     };
     const { save } = keeper(book);
-    if (!await popup(element, '저장', checked(missing)).show()) return;
+    const stop = kind === 'word' ? addMeaning(element) : () => {};
+    const ok = await popup(element, '저장', checked(missing)).show();
+    stop();
+    if (!ok) return;
     const goal = target();
     const entry = old ? Object.assign(old, readForm(element), list.edited) : list.make(readForm(element));
     if (goal !== book || !old) {
@@ -123,6 +180,24 @@ export async function editItem(kind, book, id) {
     await save();
     if (goal !== book) await saveBook(goal);
     desk.redraw();
+}
+
+/** Many words at once, from a list the user already has. */
+export async function pasteWords(book) {
+    const element = dialog(`<h3>낱말 여러 개 붙여넣기</h3><p class="nrt-hint">한 줄에 하나씩 ‘원문 = 번역’으로 적어요. 설명은 뒤에 | 를 넣고 적어요. 이미 있는 낱말은 그대로 두고 새것만 넣어요.</p>
+${field('낱말 목록', '<textarea class="text_pole" rows="9" data-lines placeholder="Night Oven = 밤의 화덕 | 밤에만 여는 빵집&#10;slay = 찢었다, 미쳤다 | 멋지게 해냈다는 칭찬"></textarea>')}
+${field('종류', `<select class="text_pole" data-kind>${options(WORD_KINDS, '')}</select>`, '여기 적은 낱말 모두에 써요. 속어·관용 표현은 문장에 맞게 조금씩 바꿔 써요.')}${bookField(book)}`);
+    const read = () => parseLines(element.querySelector('[data-lines]').value, element.querySelector('[data-kind]').value);
+    if (!await popup(element, '넣기', checked(() => read().words.length ? '' : '‘원문 = 번역’ 모양으로 적은 줄이 없어요.')).show()) return;
+    const goal = element.querySelector('[data-book]').value;
+    const { words, bad } = read();
+    const items = openBook(goal, true).words;
+    const before = items.length;
+    for (const word of words) if (!items.some(old => sameWord(old, word))) items.push(word);
+    await saveBook(goal);
+    desk.redraw();
+    const added = items.length - before;
+    toastr.success([`낱말 ${added}개를 넣었어요.`, words.length > added && `${words.length - added}개는 이미 있어서 그대로 뒀어요.`, bad && `${bad}줄은 알아보지 못했어요.`].filter(Boolean).join(' '), '나랏말', { timeOut: 8000 });
 }
 
 export async function removeItem(kind, book, id) {
@@ -214,13 +289,14 @@ export async function scanAll(book) {
     const chat = ctx().getCurrentChatId();
     const element = dialog(`<h3>낱말과 말씨 채우기</h3>
 <p class="nrt-hint">${escape(character.name)}의 설명, 로어북, 대화를 읽고 이 이야기만의 낱말과 인물의 말씨를 찾아요. 이미 적은 것은 빼고 새것만 찾아요.</p>
-<label class="nrt-tick"><input type="checkbox" data-want="words" checked><span>낱말</span></label>
+<label class="nrt-tick"><input type="checkbox" data-want="words" checked><span>낱말<small>지명, 조직, 기술처럼 늘 같은 말로 옮길 이름</small></span></label>
+<label class="nrt-tick"><input type="checkbox" data-want="slang" checked><span>속어·관용 표현<small>대화에 나온 유행어, 욕, 사투리, 관용구</small></span></label>
 <label class="nrt-tick"><input type="checkbox" data-want="cards" checked><span>말씨</span></label>
 ${field('읽을 대화', `<select class="text_pole" data-range>${RANGES.map(([key, label]) => `<option value="${key}">${label}</option>`).join('')}</select>`)}
 ${bookField(book)}
 <p class="nrt-hint" data-cost aria-live="polite">양을 재는 중이에요.</p>`);
     const range = element.querySelector('[data-range]');
-    const wants = () => ({ cards: element.querySelector('[data-want="cards"]').checked, words: element.querySelector('[data-want="words"]').checked });
+    const wants = () => ({ cards: element.querySelector('[data-want="cards"]').checked, words: element.querySelector('[data-want="words"]').checked, slang: element.querySelector('[data-want="slang"]').checked });
     const measure = async () => {
         const count = range.value;
         const label = element.querySelector('[data-cost]');
@@ -233,7 +309,7 @@ ${bookField(book)}
     };
     range.addEventListener('change', measure);
     measure();
-    if (!await popup(element, '스캔 시작', { wide: false, ...checked(() => Object.values(wants()).some(Boolean) ? '' : '낱말과 말씨 가운데 하나는 골라 주세요.') }).show()) return;
+    if (!await popup(element, '스캔 시작', { wide: false, ...checked(() => Object.values(wants()).some(Boolean) ? '' : '찾을 것을 하나는 골라 주세요.') }).show()) return;
     if (ctx().getCurrentChatId() !== chat || desk.job) return;
     const want = wants();
     const goal = element.querySelector('[data-book]').value;
@@ -338,9 +414,12 @@ ${field('답변 번역 지시문', `<textarea class="text_pole" rows="16" data-d
 }
 
 /** @param {object} values from the text the user selected */
-export async function addWord(element, start) {
+export async function addWord(element, start, example) {
     const missing = () => LISTS.word.missing(readForm(element));
-    if (!await popup(element, '사전에 넣기', { wide: false, ...checked(missing) }).show()) return null;
+    const stop = addMeaning(element, example);
+    const ok = await popup(element, '사전에 넣기', { wide: false, ...checked(missing) }).show();
+    stop();
+    if (!ok) return null;
     const book = element.querySelector('[data-book]').value;
     const entry = newWord({ ...start, ...readForm(element) });
     place('word', openBook(book, true).words, entry);

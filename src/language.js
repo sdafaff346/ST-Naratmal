@@ -96,6 +96,12 @@ function latinLanguage(text) {
     return best.share >= .2 && best.share > next.share ? best.code : '';
 }
 
+/** Which of the languages without notes of their own a text is in; empty when that is unclear. */
+export function finerLanguage(text) {
+    const latin = latinLanguage(text);
+    return [...(latin && latin !== 'en' ? [latin] : []), ...['ru', 'th', 'vi'].filter(code => scriptCounts(text).letters && isAlready(text, code))];
+}
+
 export function languageCode(name) {
     const value = String(name).trim().toLowerCase();
     for (const [code, names] of Object.entries(NAMES)) {

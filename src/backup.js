@@ -7,7 +7,7 @@ import { newWord, sameWord } from './words.js';
 
 const APP = 'naratmal-backup';
 const APART = ['profile', 'helper', 'spare', 'common', 'characters'];
-const CHOICES = { theme: ['auto', 'light', 'dark'], footnotes: ['off', 'few', 'many'], style: STYLES, pony: ['move', 'still', 'off'], footnoteMode: ['tap', 'below', 'end'] };
+const CHOICES = { theme: ['auto', 'light', 'dark'], footnotes: ['off', 'few', 'many'], style: STYLES, pony: ['move', 'still', 'off'], footnoteMode: ['tap', 'below', 'end'], recent: [0, 10, 20, 50] };
 const BOT = { origin: ['original', 'fan'], type: ['single', 'multi', 'sim', 'rpg'] };
 const isObject = value => value && typeof value === 'object' && !Array.isArray(value);
 

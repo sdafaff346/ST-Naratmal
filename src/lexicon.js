@@ -43,12 +43,54 @@ const ZH = {
     '半斤八两': 'both equally bad', '画蛇添足': 'spoil by adding too much', '对牛弹琴': 'talk to deaf ears', '守株待兔': 'wait idly for luck', '自相矛盾': 'contradict oneself', '七上八下': 'be anxious', '乱七八糟': 'a complete mess', '马马虎虎': 'so-so, careless', '走火入魔': 'cultivation gone wrong; obsessed', '爱人': 'spouse', '栓q': 'speechless "thank you", ironic', '芭比q': 'done for, finished (sound pun)', 'emo了': 'feeling down', '显眼包': 'attention-grabbing goofball', '松弛感': 'effortless calm', '嘴硬': 'refuse to admit it', '傲娇': 'cold outside, sweet inside', '拿捏': 'have someone wrapped around one\'s finger', '下头': 'instant turn-off', '集美': 'girl friends (sound pun on 姐妹)', '服了': 'I give up, unbelievable', '随便你': 'do what you like, often annoyed', '讨厌': 'hate; coy "you\'re awful" when flirting', '小三': 'the other woman or man', '东西': 'thing; an insult when said of a person',
 };
 
+/** Languages without a table of their own above, by code. Only what a dictionary would get wrong. */
+const MORE = {
+    fr: {
+        'chelou': 'weird, shady (slang, from louche)', 'relou': 'annoying (slang, from lourd)', 'meuf': 'woman, girlfriend (slang)', 'keuf': 'cop (slang)', 'kiffe': 'love, really enjoy (slang)', 'kiffer': 'to love, to really enjoy (slang)',
+        'le seum': 'being bitter or pissed off', 'un lapin': 'with poser: stand someone up', 'truc de ouf': 'something crazy', 'laisse tomber': 'forget it', 'n\'importe quoi': 'nonsense, whatever', 'du coup': 'so, then; often a mere filler',
+        'wesh': 'hey, yo (street)', 'bof': 'meh', 'le cafard': 'with avoir: feel blue', 'ça marche': 'okay, deal', 'j\'en peux plus': 'I can\'t take it any more; also of laughing',
+    },
+    es: {
+        'mola': 'is cool (Spain)', 'guay': 'cool (Spain)', 'tío': 'dude (Spain); or uncle', 'me flipa': 'I love it, it blows my mind (Spain)', 'no manches': 'no way, come on (Mexico)', 'güey': 'dude, or idiot (Mexico)', 'wey': 'dude, or idiot (Mexico)',
+        'chido': 'cool (Mexico)', 'la neta': 'the truth, honestly (Mexico)', 'boludo': 'idiot, or friendly dude (Argentina)', 'me da igual': 'I don\'t care', 'calabazas': 'with dar: turn someone down', 'qué pasada': 'that is amazing (Spain)',
+        'un crack': 'a star, a genius', 'chévere': 'cool (Caribbean, Andes)', 'qué fuerte': 'that is shocking (Spain)', 'mi media naranja': 'my other half',
+    },
+    pt: {
+        'mano': 'bro (Brazil)', 'legal': 'cool, nice; rarely "legal"', 'valeu': 'thanks (Brazil)', 'saudade': 'longing for someone or something that is not here', 'kkk': 'laughter, haha', 'kkkk': 'laughter, haha', 'de boa': 'chill, fine with it',
+        'pisar na bola': 'let someone down', 'pisou na bola': 'let someone down', 'viajando na maionese': 'talking nonsense', 'fixe': 'cool (Portugal)', 'gajo': 'guy (Portugal)', 'ficar com': 'can mean a casual fling or making out',
+    },
+    de: {
+        'krass': 'wow, intense, wild', 'digga': 'bro', 'kein bock': 'no desire, can\'t be bothered', 'geil': 'awesome; also horny', 'quatsch': 'nonsense', 'mir wurst': 'I couldn\'t care less', 'auf dem schlauch': 'with stehen: be slow to get it',
+        'fremdschämen': 'cringe on someone else\'s behalf', 'tja': 'well... (resigned, a little smug)', 'hab dich lieb': 'love you, for family and friends; weaker than ich liebe dich', 'läuft bei dir': 'you\'re doing great, often ironic', 'doch': 'contradicts a "no"; otherwise only softens or insists',
+    },
+    it: {
+        'che figata': 'how cool', 'magari': 'I wish; or maybe', 'boh': 'dunno', 'in bocca al lupo': 'good luck', 'crepi': 'reply to in bocca al lupo', 'che palle': 'what a pain (vulgar)', 'meno male': 'thank goodness',
+        'ti voglio bene': 'I love you, for family and friends', 'raga': 'guys', 'figuraccia': 'making a fool of oneself', 'dai': 'come on; tone decides',
+    },
+    ru: {
+        'кринж': 'cringe', 'краш': 'a crush', 'капец': 'damn, disaster (mild)', 'блин': 'damn (mild); or a pancake', 'да нет': 'not really, no', 'жиза': 'so relatable', 'чувак': 'dude', 'забей': 'forget it, never mind', 'офигеть': 'holy cow (mild)',
+        'ни пуха ни пера': 'good luck', 'к чёрту': 'to hell; also the set reply to ни пуха ни пера', 'зашквар': 'disgrace, so embarrassing', 'норм': 'fine, okay',
+    },
+    id: {
+        'wkwk': 'laughter, haha', 'wkwkwk': 'laughter, haha', 'gue': 'I (casual Jakarta)', 'gw': 'I (casual Jakarta)', 'lo': 'you (casual Jakarta)', 'lu': 'you (casual Jakarta)', 'baper': 'taking it to heart, catching feelings', 'gabut': 'bored with nothing to do',
+        'bucin': 'a slave to love', 'mager': 'too lazy to move', 'kepo': 'nosy', 'gebetan': 'the person one has a crush on', 'santuy': 'chill', 'jomblo': 'single', 'gercep': 'quick to act',
+    },
+    vi: {
+        'trẻ trâu': 'childish, immature', 'thả thính': 'flirt, drop bait', 'toang': 'ruined, it is over', 'gấu': 'boyfriend or girlfriend; or a bear', 'chém gió': 'talk big, shoot the breeze', 'xõa': 'let loose, party',
+    },
+    th: {
+        '555': 'laughter, haha', 'ปังมาก': 'awesome, a hit', 'แซ่บ': 'tasty and spicy; of people: hot, sassy', 'มโน': 'imagining things, delusional', 'กิ๊ก': 'a casual lover, a side partner', 'งอน': 'sulking at someone close and wanting to be coaxed', 'ฟิน': 'blissful',
+    },
+};
+
 const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const LATIN = /^[\w'\- ]+$/;
+const LATIN = /^[\p{Script=Latin}\d'\- ]+$/u;
+const CYRILLIC = /^[\p{Script=Cyrillic} ]+$/u;
 
 function occurs(source, term) {
+    if (CYRILLIC.test(term)) return new RegExp(`(?<!\\p{Script=Cyrillic})${escape(term)}(?!\\p{Script=Cyrillic})`, 'iu').test(source);
     if (!LATIN.test(term)) return source.toLowerCase().includes(term.toLowerCase());
-    return new RegExp(`(?<![A-Za-z0-9])${escape(term)}(?![A-Za-z0-9])`, 'i').test(source);
+    return new RegExp(`(?<![\\p{Script=Latin}\\d])${escape(term).replace(/-/g, '\\x2d')}(?![\\p{Script=Latin}\\d])`, 'iu').test(source);
 }
 
 /** User dictionary lines look like "source = translation or meaning". */
@@ -68,7 +110,7 @@ export function matchUserTerms(source, texts) {
 
 export function matchHints(source, languages) {
     const text = source.replace(/[’]/g, '\'');
-    const tables = [languages.includes('en') && EN, languages.includes('ja') && JA, languages.includes('zh') && ZH, languages.includes('ko') && KO].filter(Boolean);
+    const tables = [languages.includes('en') && EN, languages.includes('ja') && JA, languages.includes('zh') && ZH, languages.includes('ko') && KO, ...languages.map(code => MORE[code])].filter(Boolean);
     const found = tables.flatMap(table => Object.entries(table)).filter(([term]) => occurs(text, term));
     return found.filter(([term]) => !found.some(([other]) => other !== term && other.includes(term))).slice(0, 25);
 }

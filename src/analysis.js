@@ -1,7 +1,7 @@
 import { ctx } from './store.js';
-import { buildInstruction, buildOwnVoice, buildScan } from './prompt.js';
-import { cardNames, describeCard, parseAnalysis, sameCard } from './cards.js';
-import { parseWords, sameWord } from './words.js';
+import { buildInstruction, buildMeaning, buildOwnVoice, buildScan } from './prompt.js';
+import { cardNames, describeCard, parseAnalysis, parseJson, sameCard, text } from './cards.js';
+import { newWord, parseWords, sameWord } from './words.js';
 import { helperProfile, request } from './request.js';
 
 /** Names of the lorebooks in use here: the character's, the chat's, then the ones switched on everywhere. */
@@ -79,6 +79,17 @@ export function parseInstruction(reply) {
     return found;
 }
 
+/** @returns {{meaning: string, tone: string, kind: string, options: {target: string, feel: string}[], forms: string[]}} */
+export function parseMeaning(reply) {
+    const data = parseJson(reply);
+    const list = value => Array.isArray(value) ? value : [];
+    const options = list(data.options).map(item => ({ target: text(item?.target ?? item), feel: text(item?.feel) })).filter(item => item.target).slice(0, 4);
+    if (!options.length) throw new Error('AI가 번역할 말을 찾지 못했어요. 다시 물어보거나 직접 적어 주세요.');
+    return { meaning: text(data.meaning), tone: text(data.tone), kind: newWord({ kind: data.kind }).kind, options, forms: list(data.forms).map(text).filter(Boolean).slice(0, 5) };
+}
+
+export const lookUp = (word, example, target, signal) => ask(buildMeaning({ word, example, target }), signal, parseMeaning);
+
 /** One request holds it all: a character sheet and as much of the latest chat as fits. */
 const GUIDE = { part: 60000, most: 1 };
 
@@ -124,7 +135,7 @@ export async function scanMaterial(avatar, count, size = SCAN) {
 
 /**
  * Reads the material part by part and collects new people and new words. What was found stays when a later part fails.
- * @param {{parts: string[], cards: object[], words: object[], want: {cards: boolean, words: boolean}, target: string}} job cards and words: already known
+ * @param {{parts: string[], cards: object[], words: object[], want: {cards: boolean, words: boolean, slang?: boolean}, target: string}} job cards and words: already known
  */
 export async function scan({ parts, cards, words, want, target }, signal, onPart = () => {}) {
     const found = { cards: [], words: [], type: '', origin: '', work: '', failed: '' };
@@ -135,7 +146,7 @@ export async function scan({ parts, cards, words, want, target }, signal, onPart
         const people = [...cards, ...found.cards].map(card => cardNames(card).join(', ')).join('\n');
         const known = [...words, ...found.words].map(word => word.source).join('\n');
         try {
-            const read = await ask(buildScan({ material, people, words: known, want, target, self }), signal, reply => ({ ...parseAnalysis(reply), words: want.words ? parseWords(reply, [...words, ...found.words]) : [] }));
+            const read = await ask(buildScan({ material, people, words: known, want, target, self }), signal, reply => ({ ...parseAnalysis(reply), words: want.words || want.slang ? parseWords(reply, [...words, ...found.words]).filter(word => word.kind === 'slang' ? want.slang : want.words) : [] }));
             for (const key of ['type', 'origin', 'work']) found[key] ||= read[key];
             for (const word of read.words) if (!found.words.some(old => sameWord(old, word))) found.words.push(word);
             if (want.cards) for (const card of read.cards) if (!isUser(card) && ![...cards, ...found.cards].some(old => sameCard(old, card))) found.cards.push(card);
