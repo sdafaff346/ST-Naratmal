@@ -1,4 +1,4 @@
-import { missingSeals, seal, unseal, withoutSeals } from './seal.js';
+import { missingSeals, ownLines, seal, unseal, withoutSeals } from './seal.js';
 import { detectLanguages, finerLanguage, isAlready, languageCode, looksUntranslated } from './language.js';
 import { buildReview, buildTranslation } from './prompt.js';
 import { matchHints, matchUserTerms } from './lexicon.js';
@@ -120,11 +120,11 @@ function problem(text, source, pieces, { target, banned, book, game, spoken, wan
 
 /**
  * Translates one message.
- * @param {object} job see buildTranslation, plus skipTags, dictionaries, words, reverse and review
+ * @param {object} job see buildTranslation, plus skipTags, keep (see keptRanges), dictionaries, words, reverse and review
  * @param {(messages: object[], options?: {longer?: boolean}) => Promise<string>} request
  */
 export async function translate(job, request, onStep = () => {}) {
-    const { text: sealed, pieces } = seal(job.source, job.skipTags);
+    const { text: sealed, pieces } = seal(job.source, job.skipTags, job.keep);
     if (!lettersIn(sealed)) return { text: job.source, notes: [], footnotes: [], scene: [], leftover: [], missed: [], nothing: true };
     const target = languageCode(job.target);
     // A forbidden word inside a fixed translation from the word book would reject every attempt; the word book wins there.
@@ -239,6 +239,6 @@ export async function translate(job, request, onStep = () => {}) {
         footnotes.push(...linked.footnotes);
         done.push(lead + shiftMarkers(linked.text, shift) + tail);
     }
-    const joined = done.join('');
+    const joined = ownLines(done.join(''), sealed);
     return { text: unseal(joined, pieces), notes, footnotes, scene, leftover: findBanned(withoutSeals(joined), banned), missed: [...missed], nothing: false };
 }

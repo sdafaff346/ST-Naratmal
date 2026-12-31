@@ -6,6 +6,7 @@ import { createInputButton, refreshInputButton, takeDraft } from './src/input.js
 import { adopt } from './src/records.js';
 import { askAgain, createPanel, refreshCount, refreshPanel, runBulk } from './src/panel.js';
 import { copy } from './src/parts.js';
+import { loadRegexes } from './src/panels.js';
 import { askRemove } from './src/vault.js';
 import { again, foldAll, followSheet, pickWord, pressHat, pressMore, whenOutdated } from './src/sheet.js';
 
@@ -138,6 +139,7 @@ ctx().eventSource.on(ctx().eventTypes.APP_READY, () => {
     createPanel();
     createInputButton();
     whenOutdated(askAgain);
+    loadRegexes();
     whenChanged(message => {
         followSheet(message);
         refreshCount();

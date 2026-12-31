@@ -10,6 +10,7 @@ import { addFixes, corrections, mergeLevels, rewrittenLines } from './memory.js'
 import { parseBanned } from './banned.js';
 import { isAlready, languageCode } from './language.js';
 import { seal, withoutSeals } from './seal.js';
+import { keptRanges, panelsFor } from './panels.js';
 import { showStatus } from './status.js';
 
 let onChanged = () => {};
@@ -71,12 +72,9 @@ export function show(message) {
     markButtons(element, message);
     if (element.querySelector('.edit_textarea')) return;
     context.updateMessageBlock(id, message);
-    // Tavern Helper draws HTML code blocks itself; ask it to draw this one message again.
-    if (/(```|~~~)[\s\S]*<(body|html|!doctype)/i.test(message.mes)) {
-        try {
-            Promise.resolve(globalThis.TavernHelper?.refreshOneMessage?.(id)).catch(() => {});
-        } catch { /* Tavern Helper is optional */ }
-    }
+    // Tavern Helper turns code blocks with a page in them into that page, and has to be told that they are new. They may
+    // come from a display regex, so the drawn message is looked at. Its own refresh function would draw the original text.
+    if ([...element.querySelectorAll('.mes_text pre')].some(({ textContent }) => /html>|<head>|<body/i.test(textContent))) context.eventSource.emit('TH_REQUEST_RENDER_MESSAGE', id);
 }
 
 export function markButtons(element, message) {
@@ -166,6 +164,7 @@ function makeJob(message, source, target, outgoing, style, wish = '') {
         corrections: options.learn && !outgoing ? [...corrections(incoming(ctx().chat)), ...scopes.fixes.slice(-8).reverse().map(({ before, after }) => [before, after])].slice(0, 8) : [],
         review: options.review && !outgoing,
         skipTags: options.skipTags.split(','),
+        keep: outgoing ? [] : keptRanges(source, panelsFor(message), languageCode(target), options.skipTags.split(',')),
         instructions: outgoing ? scopes.outInstructions : scopes.instructions,
         dictionaries: outgoing ? [] : scopes.dictionaries,
         words: scopes.words,
@@ -411,7 +410,13 @@ export async function retakePart(message, index, wish, signal) {
     const [source, now] = align(message.mes, before);
     const near = at => source.parts[at]?.trim() ? `${bare(source.parts[at]).trim()}\n=> ${bare(stripMarkers(now.parts[at])).trim()}` : '';
     const job = makeJob(message, source.parts[index], languages().target, false, record.style, wish);
+    // A panel may reach over several paragraphs, so its words are looked for in the whole message.
+    const text = message.mes.trim();
+    const from = join({ parts: source.parts.slice(0, index), gaps: source.gaps }).length;
+    const to = from + source.parts[index].length;
+    const keep = keptRanges(text, panelsFor(message), languageCode(job.target), job.skipTags).filter(([start, end]) => start >= from && end <= to).map(range => range.map(at => at - from));
     Object.assign(job, {
+        keep,
         previous: bare(stripMarkers(now.parts[index])).trim(),
         context: [job.context, '[the paragraphs around this one]', near(index - 1), near(index + 1)].filter(Boolean).join('\n\n'),
         levels: job.scene ? mergeLevels(job.levels, record.scene ?? []) : [],
