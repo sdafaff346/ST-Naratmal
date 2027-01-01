@@ -22,7 +22,7 @@ test('records move to a chat with the same text, whatever the order', async () =
     assert.equal(file.count, 2);
     chat = [mine('Good morning.'), reply('Something else.'), reply('Warm bread.')];
     const records = readRecords(file.text);
-    assert.deepEqual(matchRecords(records), { all: 2, fresh: 2, taken: 0 });
+    assert.deepEqual(matchRecords(records), { all: 2, fresh: 2, taken: 0, unsure: 0 });
     assert.equal(await applyRecords(records, false), 2);
     assert.equal(chat[0].extra.display_text, '좋은 아침.');
     assert.equal(chat[2].extra.display_text, '따뜻한 빵.');

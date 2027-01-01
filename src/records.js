@@ -11,8 +11,8 @@ const isObject = value => value && typeof value === 'object' && !Array.isArray(v
 
 /** Every stored version of a message: the one on screen first, then its other swipes. */
 function slots(message) {
-    const others = (message.swipe_info ?? []).flatMap((info, index) => index === message.swipe_id || !info?.extra ? [] : [{ message, extra: info.extra, mes: message.swipes?.[index] ?? '' }]);
-    return [{ message, extra: message.extra ??= {}, mes: message.mes ?? '', live: true }, ...others];
+    const others = (message.swipe_info ?? []).flatMap((info, index) => index === message.swipe_id || !info?.extra ? [] : [{ message, extra: info.extra, mes: message.swipes?.[index] ?? '', date: info.send_date, swipe: index }]);
+    return [{ message, extra: message.extra ??= {}, mes: message.mes ?? '', date: message.send_date, swipe: message.swipe_id ?? 0, live: true }, ...others];
 }
 
 const everySlot = () => ctx().chat.filter(message => !message.is_system).flatMap(slots);
@@ -66,16 +66,17 @@ export async function adoptForeign() {
 // ---- file
 
 export function makeRecords() {
-    const seen = new Map();
+    const records = [];
     for (const slot of everySlot()) {
         const record = ours(slot);
         if (!record) continue;
         const { direction, text, footnotes, notes, scene, style, manual, past } = record;
         // The sent text goes along, so the file also fits a chat that still holds the typed words.
         const sent = direction === 'out' ? { sent: slot.mes } : {};
-        seen.set(record.hash, { hash: record.hash, direction, text, ...sent, footnotes, notes, scene, style, manual, past });
+        // Who said it and when tells apart lines that are written the same.
+        records.push({ hash: record.hash, user: Boolean(slot.message.is_user), date: slot.date, swipe: slot.swipe, direction, text, ...sent, footnotes, notes, scene, style, manual, past });
     }
-    return { count: seen.size, text: JSON.stringify({ app: APP, version: 1, records: [...seen.values()] }) };
+    return { count: records.length, text: JSON.stringify({ app: APP, version: 1, records }) };
 }
 
 function cleanVersion(raw) {
@@ -93,6 +94,13 @@ function cleanVersion(raw) {
 
 const whole = raw => isObject(raw) && typeof raw.text === 'string' && raw.text.trim();
 
+/** Map.groupBy is missing in browsers of older phones. */
+function groupBy(list, keyOf) {
+    const groups = new Map();
+    for (const item of list) groups.set(keyOf(item), [...groups.get(keyOf(item)) ?? [], item]);
+    return groups;
+}
+
 export function readRecords(text) {
     let data;
     try {
@@ -103,42 +111,80 @@ export function readRecords(text) {
     if (data?.app === 'naratmal-backup') throw new Error('설정 백업 파일이에요. 아래의 백업 불러오기를 써 주세요.');
     if (!isObject(data) || data.app !== APP || !Array.isArray(data.records)) throw new Error('나랏말 번역 기록 파일이 아니에요.');
     if (data.version !== 1) throw new Error('더 새로운 나랏말에서 만든 파일이에요. 나랏말을 먼저 업데이트해 주세요.');
-    const records = new Map(data.records.filter(raw => whole(raw) && typeof raw.hash === 'string' && ['in', 'out'].includes(raw.direction)).map(raw => [raw.hash, {
-        direction: raw.direction,
-        hash: raw.hash,
-        ...cleanVersion(raw),
-        past: (Array.isArray(raw.past) ? raw.past : []).filter(whole).map(cleanVersion).slice(0, KEEP),
-    }]));
-    const typed = new Map(data.records.filter(raw => records.get(raw?.hash)?.direction === 'out' && typeof raw.sent === 'string' && hash(raw.sent) === raw.hash).map(raw => [hash(raw.text), { record: records.get(raw.hash), sent: raw.sent }]));
-    return { size: records.size, records, typed };
+    const entries = data.records.filter(raw => whole(raw) && typeof raw.hash === 'string' && ['in', 'out'].includes(raw.direction)).map(raw => ({
+        // Files of older versions do not say who spoke. Only the user's own messages are sent in translation.
+        user: raw.direction === 'out' ? true : typeof raw.user === 'boolean' ? raw.user : null,
+        date: raw.date,
+        swipe: raw.swipe,
+        sent: raw.direction === 'out' && typeof raw.sent === 'string' && hash(raw.sent) === raw.hash ? raw.sent : undefined,
+        record: {
+            direction: raw.direction,
+            hash: raw.hash,
+            ...cleanVersion(raw),
+            past: (Array.isArray(raw.past) ? raw.past : []).filter(whole).map(cleanVersion).slice(0, KEEP),
+        },
+    }));
+    return { size: entries.length, records: groupBy(entries, entry => entry.record.hash), typed: groupBy(entries.filter(entry => entry.sent !== undefined), entry => hash(entry.record.text)) };
 }
 
-function find({ records, typed }, slot) {
-    const key = hash(slot.mes);
-    if (records.has(key)) return { record: records.get(key) };
-    return slot.live && slot.message.is_user && !ours(slot) ? typed.get(key) : undefined;
+/**
+ * Finds the record of each message. Lines that are written the same are told apart by their date, then by their order.
+ * @returns {{found: Map<object, {record: object, sent?: string}>, unsure: number}} unsure: messages left alone because several records could be meant
+ */
+function pairUp({ records, typed }) {
+    const groups = new Map();
+    for (const slot of everySlot()) {
+        const key = hash(slot.mes);
+        const user = Boolean(slot.message.is_user);
+        let list = (records.get(key) ?? []).filter(entry => entry.user === null || entry.user === user);
+        const back = !list.length && slot.live && user && !ours(slot);
+        if (back) list = typed.get(key) ?? [];
+        if (!list.length) continue;
+        const name = `${user}|${back}|${key}`;
+        if (!groups.has(name)) groups.set(name, { back, list, slots: [] });
+        groups.get(name).slots.push(slot);
+    }
+    const found = new Map();
+    let unsure = 0;
+    for (const { back, list, slots } of groups.values()) {
+        const give = (slot, { record, sent }) => found.set(slot, back ? { record, sent } : { record });
+        const rest = [...list];
+        const left = slots.filter(slot => {
+            const at = slot.date ? rest.findIndex(entry => entry.date === slot.date && entry.swipe === slot.swipe) : -1;
+            if (at >= 0) give(slot, rest.splice(at, 1)[0]);
+            return at < 0;
+        });
+        const alike = new Set(list.map(({ record, sent }) => JSON.stringify([record.text, record.footnotes, sent]))).size === 1;
+        if (alike || rest.length === left.length) left.forEach((slot, index) => give(slot, rest[index] ?? list[0]));
+        else unsure += left.length;
+    }
+    return { found, unsure };
 }
 
 /** What a file would do to the open chat. */
 export function matchRecords(file) {
-    const found = everySlot().filter(slot => find(file, slot));
-    const taken = found.filter(ours).length;
-    return { all: file.size, fresh: found.length - taken, taken };
+    const { found, unsure } = pairUp(file);
+    const taken = [...found.keys()].filter(ours).length;
+    return { all: file.size, fresh: found.size - taken, taken, unsure };
 }
 
 export async function applyRecords(file, replace) {
     let count = 0;
-    for (const slot of everySlot()) {
-        const { record, sent } = find(file, slot) ?? {};
+    const gist = item => JSON.stringify([cleanVersion(item), (item.past ?? []).map(({ text }) => text)]);
+    for (const [slot, { record, sent }] of pairUp(file).found) {
         const old = ours(slot);
-        if (!record || (old && (!replace || old.text === record.text))) continue;
+        if (old && !replace) continue;
         // The translation that was here moves to its list of earlier ones.
         const past = old ? pastOf(old, record.text) : [];
+        const more = record.past.filter(item => item.text !== record.text && !past.some(({ text }) => text === item.text));
+        // With the same words only what belongs to them comes from the file: notes, readings and speech levels.
+        const made = { ...(old?.text === record.text ? old : {}), ...structuredClone(record), past: structuredClone([...past, ...more].slice(0, KEEP)), leftover: [], view: 'translated' };
+        if (old && gist(old) === gist(made)) continue;
         if (sent !== undefined) {
             slot.message.mes = sent;
             if (slot.message.swipes) slot.message.swipes[slot.message.swipe_id ?? 0] = sent;
         }
-        slot.extra[KEY] = { ...structuredClone(record), past: past.length ? past : structuredClone(record.past), leftover: [], view: 'translated' };
+        slot.extra[KEY] = made;
         syncLive(slot);
         count++;
     }

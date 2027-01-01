@@ -40,14 +40,16 @@ export function readBackup(text) {
     }
     if (!isObject(data) || data.app !== APP) throw new Error('나랏말 백업 파일이 아니에요.');
     if (data.version !== 1) throw new Error('더 새로운 나랏말에서 만든 백업이에요. 나랏말을 먼저 업데이트해 주세요.');
+    // A missing part is not an empty one: taken as empty, it would wipe what is there.
+    if (![data.settings, data.common, data.characters].every(isObject) || !Object.values(data.characters).every(isObject)) throw new Error('내용이 빠진 백업 파일이에요. 지금 설정과 서책은 그대로 두었어요.');
     const general = {};
-    const old = modernise(isObject(data.settings) ? data.settings : {});
+    const old = modernise(data.settings);
     for (const [key, value] of Object.entries(DEFAULTS)) {
         const saved = old[key];
         if (APART.includes(key) || typeof saved !== typeof value || (CHOICES[key] && !CHOICES[key].includes(saved))) continue;
         general[key] = NUMBERS[key] ? clamp(key, saved) : saved;
     }
-    const characters = Object.entries(isObject(data.characters) ? data.characters : {})
+    const characters = Object.entries(data.characters)
         .filter(([avatar]) => avatar !== '__proto__').map(([avatar, scope]) => [avatar, cleanScope(scope)]);
     return { general, common: cleanScope(data.common), characters };
 }
@@ -81,7 +83,7 @@ export function readShare(text) {
 /** Fills only the gaps of a notebook. */
 export function addMissing(scope, extra) {
     for (const key of SCOPE_TEXTS) if (!scope[key].trim()) scope[key] = extra[key];
-    if (!scope.bot.origin && !scope.bot.type) scope.bot = extra.bot;
+    for (const key of Object.keys(scope.bot)) scope.bot[key] ||= extra.bot[key];
     scope.fixes.push(...extra.fixes.filter(item => !scope.fixes.some(old => old.before === item.before)));
     scope.cards.push(...extra.cards.filter(card => !scope.cards.some(old => sameCard(old, card))));
     scope.words.push(...extra.words.filter(word => !scope.words.some(old => sameWord(old, word))));

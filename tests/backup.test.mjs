@@ -44,7 +44,7 @@ test('adding keeps what is already there', () => {
 });
 test('wrong and tampered files are refused or cleaned', () => {
     for (const text of ['', 'hello', '[]', '{"a":1}', '{"app":"naratmal-backup","version":2}']) assert.throws(() => readBackup(text));
-    const { general, characters } = readBackup('{"app":"naratmal-backup","version":1,"settings":{"freedom":2,"maxTokens":9,"mascot":false,"footnotes":"<b>","enabled":"yes","evil":1},"characters":{"__proto__":{"x":1},"a.png":{"cards":[null,{"name":""},{"name":"A","evil":1}],"words":"no","bot":{"origin":"<i>"}}}}');
+    const { general, characters } = readBackup('{"app":"naratmal-backup","version":1,"settings":{"freedom":2,"maxTokens":9,"mascot":false,"footnotes":"<b>","enabled":"yes","evil":1},"common":{},"characters":{"__proto__":{"x":1},"a.png":{"cards":[null,{"name":""},{"name":"A","evil":1}],"words":"no","bot":{"origin":"<i>"}}}}');
     assert.deepEqual(general, { style: 'close', pony: 'off', maxTokens: 512 });
     assert.equal(characters.length, 1);
     assert.deepEqual([characters[0][1].cards.length, characters[0][1].cards[0].evil, characters[0][1].words, characters[0][1].bot.origin], [1, undefined, [], '']);

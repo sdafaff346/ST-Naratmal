@@ -471,18 +471,21 @@ export function outdated() {
     return found;
 }
 
-/** Texts whose translation the user took away: swiping back to them must not translate them again. */
+/** Messages whose translation the user took away: swiping back to them must not translate them again. */
 const unwanted = new Set();
-export const isUnwanted = message => unwanted.has(hash(message.mes));
+const markOf = (message, text) => `${ctx().getCurrentChatId()}|${ctx().chat.indexOf(message)}|${text}`;
+export const isUnwanted = message => unwanted.has(markOf(message, hash(message.mes)));
 
 /** Takes the translation off one version of a message. The user's own message gets the typed words back. */
 export function strip(message, extra, live) {
     const record = extra[KEY];
-    if (live && record?.direction === 'out' && record.hash === hash(message.mes)) {
+    // Only the user's own words were replaced when they were sent; what a character said is never touched.
+    const typed = record?.direction === 'out' && message.is_user;
+    if (live && typed && record.hash === hash(message.mes)) {
         message.mes = record.text;
         if (message.swipes) message.swipes[message.swipe_id ?? 0] = record.text;
     }
-    if (record) unwanted.add(record.direction === 'out' ? hash(record.text) : record.hash);
+    if (record) unwanted.add(markOf(message, typed ? hash(record.text) : record.hash));
     delete extra[KEY];
     delete extra.display_text;
 }
@@ -520,7 +523,7 @@ export async function restoreTranslations(gone) {
     let count = 0;
     for (const { message, record, sent, left } of gone) {
         if (!ctx().chat.includes(message) || message.mes !== left || recordOf(message)) continue;
-        unwanted.delete(hash(left));
+        unwanted.delete(markOf(message, hash(left)));
         message.mes = sent;
         if (message.swipes) message.swipes[message.swipe_id ?? 0] = sent;
         message.extra = { ...message.extra, [KEY]: record };

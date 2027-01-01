@@ -15,12 +15,35 @@ const lettersIn = text => /\p{L}/u.test(withoutSeals(text));
 /** Sentences with the spaces after them. */
 const sentences = text => text.match(/[\s\S]*?(?:[.!?…]["'”’*)\]]*\s+|[。！？]["'”’」』*）]*\s*)|[\s\S]+$/g) ?? [text];
 
-/** Splits very long text at blank lines (or line breaks) so a reply is not cut off. A single long paragraph is cut between sentences. */
+/** Shorter passages are not cut inside a sentence. */
+const ENDLESS = 1500;
+
+/** Cuts text without sentence ends: behind a space or comma when there is one, never inside a ⟦n⟧ or a letter made of several signs. */
+function hardCut(text, limit) {
+    const parts = [];
+    let rest = text;
+    while (rest.length > limit) {
+        let at = rest.slice(0, limit).match(/^[\s\S]*[\s,、，;；]/)?.[0].length ?? 0;
+        if (at < limit / 2) at = limit;
+        const open = rest.lastIndexOf('⟦', at - 1);
+        const close = rest.indexOf('⟧', open);
+        if (open >= 0 && close >= at && close - open < 9) at = open || close + 1;
+        let whole = at;
+        while (whole > 0 && /^[\uDC00-\uDFFF\p{M}\u200D]|^\p{Emoji_Modifier}/u.test(rest.slice(whole)) || rest[whole - 1] === '\u200D') whole--;
+        at = whole || at;
+        parts.push(rest.slice(0, at));
+        rest = rest.slice(at);
+    }
+    return [...parts, rest];
+}
+
+/** Splits very long text at blank lines (or line breaks) so a reply is not cut off. A single long paragraph is cut between sentences, and a sentence without an end where it has to be. */
 export function splitText(text, limit = CHUNK) {
     if (text.length <= limit) return [text];
     const parts = [];
     let current = '';
-    for (const piece of text.split(/(\n\s*\n|\n)/).flatMap(item => item.length > limit ? sentences(item) : [item])) {
+    for (const piece of text.split(/(\n\s*\n|\n)/).flatMap(item => item.length > limit ? sentences(item) : [item])
+        .flatMap(item => item.length > Math.max(limit, ENDLESS) ? hardCut(item, limit) : [item])) {
         if (current && current.length + piece.length > limit) {
             parts.push(current);
             current = '';

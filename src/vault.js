@@ -41,10 +41,11 @@ export async function openRecords(file) {
     try {
         const records = readRecords(await file.text());
         const chat = ctx().getCurrentChatId();
-        const { all, fresh, taken } = matchRecords(records);
+        const { all, fresh, taken, unsure } = matchRecords(records);
+        if (!fresh && !taken && unsure) throw new Error(`똑같은 글이 여러 번 나와서 어느 번역인지 알 수 없어요. 그런 글 ${unsure}개는 그대로 두었어요.`);
         if (!fresh && !taken) throw new Error(`파일의 번역 ${all}개 가운데 이 채팅과 원문이 같은 것이 없어요.`);
-        const element = dialog(`<h3>번역 기록 불러오기</h3><p>파일에 번역 ${all}개가 있어요. 이 채팅에서 새로 채울 글은 ${fresh}개, 이미 번역이 있는 글은 ${taken}개예요.</p>
-${field('이미 번역이 있으면', `<select class="text_pole">${options({ keep: '지금 번역 두기', replace: '파일의 번역으로 바꾸기' }, 'keep')}</select>`, '답변 번역을 바꾸면 지금 번역은 그 메시지의 이전 번역에 남아요.')}`);
+        const element = dialog(`<h3>번역 기록 불러오기</h3><p>파일에 번역 ${all}개가 있어요. 이 채팅에서 새로 채울 글은 ${fresh}개, 이미 번역이 있는 글은 ${taken}개예요.</p>${unsure ? `<p>똑같은 글이 여러 번 나와서 어느 번역인지 알 수 없는 ${unsure}개는 그대로 둬요.</p>` : ''}
+${field('이미 번역이 있으면', `<select class="text_pole">${options({ keep: '지금 번역 두기', replace: '파일의 번역으로 바꾸기' }, 'keep')}</select>`, '답변 번역을 바꾸면 지금 번역은 그 메시지의 이전 번역에 남아요. 번역 글이 똑같으면 역주와 풀이만 파일 것으로 바꿔요.')}`);
         if (!await popup(element, '불러오기', { wide: false }).show() || ctx().getCurrentChatId() !== chat) return;
         const count = await applyRecords(records, element.querySelector('select').value === 'replace');
         toastr.success(`번역 ${count}개를 넣었어요.`, '나랏말');

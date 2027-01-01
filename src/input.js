@@ -11,6 +11,8 @@ let draft = null;
 let running = null;
 
 const box = () => document.getElementById('send_textarea');
+/** Whether the box holds the translation made in this chat, so that the typed words can come back. */
+const canReturn = () => Boolean(draft) && draft.chat === ctx().getCurrentChatId() && box().value === draft.text;
 const flat = text => text.replace(/\s+/g, ' ').trim();
 
 function put(text) {
@@ -22,7 +24,7 @@ function put(text) {
 export function refreshInputButton() {
     const button = document.getElementById('nrt-input');
     if (!button) return;
-    const back = !running && draft && box().value === draft.text;
+    const back = !running && canReturn();
     button.hidden = !settings().enabled || !settings().inputIcon;
     button.className = `interactable${running ? ' fa-solid fa-spinner fa-spin-pulse' : back ? ' fa-solid fa-rotate-left' : ''}`;
     button.innerHTML = running || back ? '' : HAT;
@@ -37,7 +39,7 @@ export async function translateInput() {
     }
     const chat = ctx().getCurrentChatId();
     const source = box().value;
-    if (draft && source === draft.text) {
+    if (canReturn()) {
         put(draft.source);
         draft = null;
         refreshInputButton();
